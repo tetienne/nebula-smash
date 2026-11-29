@@ -475,8 +475,8 @@
       txt(ctx, s[1], x, 444, 24, s[2]);
     });
 
-    txt(ctx, 'SOURIS / FLÈCHES / TACTILE : bouger', W / 2, 500, 13, '#a9b6e6');
-    txt(ctx, 'CLIC ou ESPACE : lancer   ·   P : pause   ·   M : son', W / 2, 526, 13, '#a9b6e6');
+    txt(ctx, 'SOURIS / FLÈCHES : bouger   ·   CLIC ou ESPACE : lancer', W / 2, 500, 13, '#a9b6e6');
+    txt(ctx, 'TABLETTE : glisse le doigt n\'importe où   ·   tape pour lancer   ·   P pause   ·   M son', W / 2, 526, 13, '#a9b6e6');
 
     const hov = G.mouse.active && inRect(G.mouse.x, G.mouse.y, BTN);
     cutRect(ctx, BTN.x, BTN.y, BTN.w, BTN.h, 14);

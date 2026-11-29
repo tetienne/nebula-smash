@@ -4,6 +4,8 @@
 
   const W = 960, H = 720, TOP = 48;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // control feel knobs (logical px). TOUCH_SENS: paddle px per finger px while dragging.
+  const TOUCH_SENS = 1.0, PADDLE_MAX_SPEED = 1300, KEY_SPEED = 750;
 
   const G = window.G = {
     W, H, TOP, clamp,
@@ -19,7 +21,8 @@
     shield: 0,            // bounces left on the bottom energy shield
     intro: 0,             // seconds left of the bricks fly-in animation
     launchTimer: 0,
-    mouse: { x: W / 2, y: H / 2, active: false },
+    mouse: { x: W / 2, y: H / 2, active: false },  // UI pointer (crosshair, hover); mouse only
+    target: null,         // x the paddle glides toward (mouse or touch drag); null = hold position
     keys: {},
     save: { best: 0, bestLevel: 1, coins: 0, skill: 0.3, owned: ['default'], paddleSkin: 'default', ballSkin: 'default', muted: false },
 
@@ -88,6 +91,7 @@
   function resetPaddle() {
     const w = G.paddleBaseW();
     G.paddle = { x: W / 2, y: H - 50, w, baseW: w, h: 16, vx: 0, magnet: false, laser: false, stun: 0 };
+    G.target = null;
   }
 
   function serveBall() {
@@ -255,8 +259,12 @@
     else {
       const left = G.keys.ArrowLeft || G.keys.KeyA || G.keys.KeyQ;
       const right = G.keys.ArrowRight || G.keys.KeyD;
-      if (left || right) { G.mouse.active = false; p.x += (right ? 1 : -1) * 950 * dt; }
-      else if (G.mouse.active) p.x += (G.mouse.x - p.x) * Math.min(1, dt * 25);
+      if (left || right) { G.target = null; p.x += (right ? 1 : -1) * KEY_SPEED * dt; }
+      else if (G.target !== null) {
+        G.target = clamp(G.target, p.w / 2, W - p.w / 2);
+        const max = PADDLE_MAX_SPEED * dt;
+        p.x += clamp((G.target - p.x) * Math.min(1, dt * 14), -max, max);
+      }
     }
     p.x = clamp(p.x, p.w / 2, W - p.w / 2);
     p.vx = (p.x - prevX) / dt;
@@ -406,14 +414,41 @@
     else if (G.state === 'play') { if (G.paused) G.paused = false; else if (G.intro <= 0) G.launch(); }
   }
 
+  // Mouse: paddle follows the cursor. Touch/pen: relative drag from anywhere on screen (no jump to the finger,
+  // finger never hides the paddle), and in play a short tap launches instead of the touch itself.
+  let drag = null;
   function bindInput() {
-    const c = G.canvas;
-    c.addEventListener('pointermove', e => { const p = toCanvas(e); G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.active = true; });
-    c.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      const p = toCanvas(e); G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.active = true;
-      onAction(p.x, p.y);
+    window.addEventListener('pointermove', e => {
+      if (!e.isPrimary) return;
+      const p = toCanvas(e);
+      if (e.pointerType === 'mouse') { G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.active = true; G.target = p.x; return; }
+      if (!drag) return;
+      G.target = clamp(G.target + (p.x - drag.lastX) * TOUCH_SENS, 0, W);
+      drag.lastX = p.x;
+      drag.moved = Math.max(drag.moved, Math.abs(p.x - drag.x0), Math.abs(p.y - drag.y0));
     });
+    window.addEventListener('pointerdown', e => {
+      if (!e.isPrimary) return;
+      e.preventDefault();
+      const p = toCanvas(e);
+      if (e.pointerType === 'mouse') {
+        G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.active = true; G.target = p.x;
+        onAction(p.x, p.y);
+        return;
+      }
+      G.mouse.active = false;
+      drag = { x0: p.x, y0: p.y, lastX: p.x, t: performance.now(), moved: 0 };
+      G.target = G.paddle.x;
+      if (G.state !== 'play') onAction(p.x, p.y);
+    });
+    window.addEventListener('pointerup', e => {
+      if (!e.isPrimary || !drag) return;
+      const tap = drag.moved < 15 && performance.now() - drag.t < 350;
+      drag = null;
+      G.audio.unlock();  // iOS Safari only unlocks audio on touchend/click, not pointerdown
+      if (tap && G.state === 'play') onAction(-1, -1);
+    });
+    window.addEventListener('pointercancel', () => { drag = null; });
     window.addEventListener('keydown', e => {
       G.keys[e.code] = true;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
