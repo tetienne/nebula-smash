@@ -8,6 +8,8 @@
   // RELATIVE_MAX_SPEED caps finger/touchpad moves; HELP_AFTER: seconds without a hit before a helper capsule.
   const TOUCH_SENS = 1.0, MOUSE_SENS = 0.6, RELATIVE_MAX_SPEED = 1000, PADDLE_MAX_SPEED = 1300, KEY_SPEED = 750;
   const HELP_AFTER = 12;
+  const INTRO = 1.9, FLY = 0.75;  // level assembly: total seconds, seconds per brick flight
+  const easeOutBack = t => 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2);
 
   const G = window.G = {
     W, H, TOP, clamp,
@@ -109,10 +111,10 @@
     let any = false;
     for (const b of G.balls) {
       if (!b.stuck) continue;
-      const a = clamp(b.offset / (G.paddle.w / 2), -1, 1) * 0.6 + (Math.random() - 0.5) * 0.2;
+      const r = clamp(b.offset / (G.paddle.w / 2), -1, 1) * 0.6, a = (r < 0 || (!r && Math.random() < 0.5) ? -1 : 1) * Math.max(Math.abs(r), 0.2 + Math.random() * 0.3);
       b.vx = Math.sin(a) * s; b.vy = -Math.cos(a) * s; b.stuck = false; any = true;
     }
-    if (any) G.sfx('launch');
+    if (any) { G.sfx('launch'); for (const b of G.balls) G.fx.burst(b.x, b.y, '#2ef2ff', 10, 0.6); }
   };
 
   G.stunPaddle = function (sec) { G.paddle.stun = Math.max(G.paddle.stun, sec); G.sfx('stun'); };
@@ -141,7 +143,7 @@
     if (!b.alive) return;
     if (b.type === 'steel' && !force) { b.flash = 0.15; G.sfx('steel'); return; }
     b.hp -= dmg; b.flash = 0.15; G.sinceHit = 0;
-    if (b.hp > 0) { G.sfx('brick'); return; }
+    if (b.hp > 0) { G.sfx('brick'); G.fx.burst(b.x + b.w / 2, b.y + b.h / 2, b.color || '#0ff', 6, 0.6); return; }
     b.alive = false;
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     G.combo++;
@@ -198,13 +200,21 @@
     resetPaddle();
     const data = G.levels.build(G.level, G.save.skill);
     G.bricks = data.bricks.map(b => Object.assign({ alive: true, maxHp: b.hp, flash: 0 }, b));
+    const far = Math.hypot(W / 2, H / 2);
+    for (const b of G.bricks) {
+      const cx = b.x + b.w / 2, cy = b.y + b.h / 2, side = cx < W / 2 ? -1 : 1;
+      b.inT = Math.hypot(cx - W / 2, cy - 200) / far * (INTRO - FLY - 0.25) + Math.random() * 0.2;
+      b.fromX = side * (W / 2 + 120 + Math.random() * 160) + (W / 2 - cx) * 0.3;
+      b.fromY = -(cy + 120 + Math.random() * 180);
+      b.spin = side * (1.5 + Math.random() * 2.5);
+    }
     G.boss = data.boss || null;
     G.levelName = data.name || ('Secteur ' + G.level);
     G.powerups.reset(); G.events.reset(); G.fx.reset();
     G.bg.setSector(Math.floor((G.level - 1) / 5));
     G.bg.setWarp(0);
     G.music.setMode(G.boss ? 'boss' : 'play');
-    G.intro = 1.4;
+    G.intro = INTRO;
     serveBall();
   }
   G.loadLevel = loadLevel;
@@ -259,7 +269,14 @@
 
   function updatePlay(dt) {
     const p = G.paddle;
-    if (G.intro > 0) G.intro -= dt;
+    if (G.intro > 0) {
+      G.intro -= dt;
+      const el = INTRO - G.intro;
+      for (const b of G.bricks) if (b.inT !== undefined && !b.landed && el >= b.inT + FLY) {
+        b.landed = true; G.fx.burst(b.x + b.w / 2, b.y + b.h / 2, b.color, 6, 0.5);
+      }
+    }
+    for (const b of G.balls) if (!b.stuck && Math.random() < dt * 25) G.fx.burst(b.x, b.y, b.fire ? '#ff7a1a' : '#9feaff', 1, 0.3);
 
     // paddle movement
     const prevX = p.x;
@@ -322,6 +339,8 @@
     let s = Math.hypot(b.vx, b.vy) || target;
     b.vx *= target / s; b.vy *= target / s; s = target;
     if (Math.abs(b.vy) < s * 0.28) { b.vy = Math.sign(b.vy || -1) * s * 0.28; b.vx = Math.sign(b.vx) * Math.sqrt(s * s - b.vy * b.vy); }
+    // and never near-vertical: a ball stuck in one cleared column is pure waiting
+    if (Math.abs(b.vx) < s * 0.22) { b.vx = (b.vx < 0 || (!b.vx && Math.random() < 0.5) ? -1 : 1) * s * 0.22; b.vy = Math.sign(b.vy || -1) * Math.sqrt(s * s - b.vx * b.vx); }
 
     const steps = Math.max(1, Math.ceil((s * dt) / (b.r * 0.5)));
     const sdt = dt / steps;
@@ -329,9 +348,9 @@
       const px = b.x, py = b.y;
       b.x += b.vx * sdt; b.y += b.vy * sdt;
 
-      if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx); G.sfx('wall'); }
-      if (b.x > W - b.r) { b.x = W - b.r; b.vx = -Math.abs(b.vx); G.sfx('wall'); }
-      if (b.y < TOP + b.r) { b.y = TOP + b.r; b.vy = Math.abs(b.vy); G.sfx('wall'); }
+      if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx); wallHit(b, 0, b.y); }
+      if (b.x > W - b.r) { b.x = W - b.r; b.vx = -Math.abs(b.vx); wallHit(b, W, b.y); }
+      if (b.y < TOP + b.r) { b.y = TOP + b.r; b.vy = Math.abs(b.vy); wallHit(b, b.x, TOP); }
 
       if (G.shield > 0 && b.vy > 0 && b.y + b.r > H - 14) {
         b.y = H - 14 - b.r; b.vy = -Math.abs(b.vy); G.shield--; G.sfx('shield'); G.fx.burst(b.x, H - 14, '#4fc3ff', 10);
@@ -340,11 +359,12 @@
       // paddle
       if (b.vy > 0 && b.y + b.r >= p.y && b.y - b.r <= p.y + p.h && b.x >= p.x - p.w / 2 - b.r && b.x <= p.x + p.w / 2 + b.r && py <= p.y + 2) {
         const rel = clamp((b.x - p.x) / (p.w / 2), -1, 1);
-        const a = rel * 1.05;
+        const a = (rel < 0 || (!rel && Math.random() < 0.5) ? -1 : 1) * (0.22 + 0.83 * Math.abs(rel));  // centre hit still angles off
         b.vx = Math.sin(a) * s; b.vy = -Math.cos(a) * s;
         b.y = p.y - b.r;
         G.combo = 0;
         G.sfx('paddle');
+        G.fx.burst(b.x, p.y, b.fire ? '#ff7a1a' : '#2ef2ff', 10, 0.7);
         if (p.magnet) { b.stuck = true; b.offset = b.x - p.x; G.launchTimer = 2; return; }
         continue;
       }
@@ -364,6 +384,8 @@
       }
     }
   }
+
+  function wallHit(b, x, y) { G.sfx('wall'); G.fx.burst(x, y, b.fire ? '#ff7a1a' : '#9feaff', 6, 0.55); }
 
   function overlap(b, x, y, w, h) {
     const cx = clamp(b.x, x, x + w), cy = clamp(b.y, y, y + h);
@@ -393,9 +415,17 @@
 
     if (G.state === 'menu') G.ui.drawMenu(ctx);
     else if (G.state === 'shop') G.ui.drawShop(ctx);
-    else {
+    else if (G.state === 'clear') {
+      // dive: the cleared field rushes past the camera toward the warp's vanishing point
+      const f = clamp(G.stateT / 2.6, 0, 1), z = 1 + 2.2 * f * f * f;
+      ctx.save();
+      ctx.globalAlpha = clamp(1 - f * 1.6, 0, 1);
+      ctx.translate(W / 2, H * 0.42); ctx.scale(z, z); ctx.translate(-W / 2, -H * 0.42);
       drawField(ctx);
-      if (G.state === 'clear') G.ui.drawClear(ctx);
+      ctx.restore();
+      G.ui.drawClear(ctx);
+    } else {
+      drawField(ctx);
       if (G.state === 'over') G.ui.drawOver(ctx);
       if (G.paused) G.ui.drawPause(ctx);
     }
@@ -404,13 +434,23 @@
   }
 
   function drawField(ctx) {
-    // fly-in: bricks arrive from above like an incoming formation
-    const k = G.intro > 0 ? Math.pow(G.intro / 1.4, 2) : 0;
-    ctx.save();
-    ctx.translate(0, -k * 420);
-    for (const b of G.bricks) if (b.alive) G.levels.drawBrick(ctx, b);
-    if (G.boss && !G.boss.dead) G.boss.draw(ctx);
-    ctx.restore();
+    // assembly: each brick flies in from a top corner, spinning, and snaps into its slot
+    const el = INTRO - G.intro;
+    for (const b of G.bricks) {
+      if (!b.alive) continue;
+      const f = G.intro > 0 && b.inT !== undefined ? clamp((el - b.inT) / FLY, 0, 1) : 1;
+      if (f >= 1) { G.levels.drawBrick(ctx, b); continue; }
+      if (f <= 0) continue;
+      const e = 1 - easeOutBack(f), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, f * 4);
+      ctx.translate(cx + b.fromX * e, cy + b.fromY * e); ctx.rotate(b.spin * (1 - f) * (1 - f));
+      ctx.translate(-cx, -cy);
+      G.levels.drawBrick(ctx, b);
+      ctx.restore();
+    }
+    const k = G.intro > 0 ? Math.pow(G.intro / INTRO, 2) : 0;
+    if (G.boss && !G.boss.dead) { ctx.save(); ctx.translate(0, -k * 420); G.boss.draw(ctx); ctx.restore(); }
     G.powerups.draw(ctx);
     G.events.draw(ctx);
     if (G.shield > 0) {
@@ -420,7 +460,7 @@
     if (G.state === 'play' || G.state === 'over') G.ui.drawPaddle(ctx, G.paddle);
     for (const b of G.balls) G.ui.drawBall(ctx, b);
     G.ui.drawHUD(ctx);
-    if (G.intro > 0) G.ui.drawLevelTitle(ctx, G.levelName, G.intro / 1.4);
+    if (G.intro > 0) G.ui.drawLevelTitle(ctx, G.levelName, G.intro / INTRO);
   }
 
   // ---------- input ----------

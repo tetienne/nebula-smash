@@ -30,18 +30,18 @@
   }
 
   G.fx = {
-    burst(x, y, color, count) {
+    burst(x, y, color, count, scale = 1) {  // scale < 1: smaller, slower sparks
       color = color || '#2ef2ff';
       const n = Math.min(count | 0, 150);
       for (let i = 0; i < n && parts.length < MAX_P; i++) {
         const a = Math.random() * 6.2832;
         const debris = i % 3 === 0;
-        const sp = debris ? 40 + Math.random() * 180 : 90 + Math.random() * 360;
+        const sp = (debris ? 40 + Math.random() * 180 : 90 + Math.random() * 360) * scale;
         const life = debris ? 0.6 + Math.random() * 0.6 : 0.3 + Math.random() * 0.5;
         parts.push({
           x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
           life, max: life, color, debris,
-          size: debris ? 12 + Math.random() * 14 : 6 + Math.random() * 8,
+          size: (debris ? 12 + Math.random() * 14 : 6 + Math.random() * 8) * scale,
         });
       }
     },

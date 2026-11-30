@@ -114,6 +114,9 @@
   }));
 
   let t = 0, warp = 0, warpTarget = 0, menuMix = 0;
+  // warp tunnel: stars streaming out of the vanishing point, so a cleared level feels like diving forward
+  const VX = W / 2, VY = H * 0.42;
+  const RS = Array.from({ length: 160 }, () => ({ a: Math.random() * 6.2832, z: Math.random(), c: Math.random() < 0.3 ? '#ff7af0' : '#bfeaff' }));
   let from = 0, to = 0, fade = 1;
   let pl = null, planetTimer = 4;
 
@@ -132,6 +135,7 @@
       menuMix += ((G.state === 'menu' || G.state === 'shop' ? 1 : 0) - menuMix) * Math.min(1, dt * 1.5);
       if (fade < 1) fade = Math.min(1, fade + dt / 2.5);
       const sp = 1 + warp * 18;
+      if (warp > 0.02) for (const r of RS) { r.z -= dt * (0.25 + warp * 1.6); if (r.z <= 0.04) { r.z += 1; r.a = Math.random() * 6.2832; } }
       for (const n of NB) {
         n.x += n.vx * dt; n.y += n.vy * dt * (1 + warp * 5);
         if (n.y - n.size / 2 > H) { n.y = -n.size / 2; n.x = Math.random() * W; }
@@ -208,10 +212,28 @@
         for (const s of L.stars) {
           let a = L.alpha;
           if (s.tw) a *= 0.45 + 0.55 * Math.sin(t * 1.6 + s.ph);
-          ctx.globalAlpha = Math.max(0, Math.min(1, a * (1 + warp * 0.4)));
+          ctx.globalAlpha = Math.max(0, Math.min(1, a * (1 - warp * 0.75)));
           ctx.fillStyle = warp > 0.3 ? '#bfeaff' : s.c;
           ctx.fillRect(s.x + ox - s.s / 2, s.y - len, s.s, s.s + len);
         }
+      }
+      if (warp > 0.02) {
+        // tunnel rings: smooth fade in and out, no flashing
+        for (let i = 0; i < 6; i++) {
+          const u = (i / 6 + t * 0.7) % 1;
+          ctx.globalAlpha = warp * 0.28 * Math.sin(Math.PI * u);
+          ctx.strokeStyle = i % 2 ? '#8a5cff' : '#2ef2ff'; ctx.lineWidth = 1 + u * 5;
+          ctx.beginPath(); ctx.ellipse(VX, VY, 20 + u * u * 820, 14 + u * u * 600, 0, 0, 6.2832); ctx.stroke();
+        }
+        ctx.lineCap = 'round';
+        for (const r of RS) {
+          const d0 = 36 / r.z, d1 = 36 / Math.min(1, r.z + 0.02 + warp * 0.1);
+          const cs = Math.cos(r.a), sn = Math.sin(r.a);
+          ctx.globalAlpha = warp * Math.min(1, (1 - r.z) * 1.4);
+          ctx.strokeStyle = r.c; ctx.lineWidth = 0.6 + (1 - r.z) * 2.2;
+          ctx.beginPath(); ctx.moveTo(VX + cs * d1, VY + sn * d1); ctx.lineTo(VX + cs * d0, VY + sn * d0); ctx.stroke();
+        }
+        ctx.lineCap = 'butt';
       }
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
