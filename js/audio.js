@@ -1,4 +1,4 @@
-// Nebula Smash: synthesized sfx + procedural music (Web Audio, no assets).
+// Nebula Smash: synthesized space-battle sfx + procedural synth-orchestra music (Web Audio, no assets).
 (function () {
   'use strict';
   const G = window.G;
@@ -32,66 +32,158 @@
     o.start(t); o.stop(t + dur + 0.02);
   }
 
-  function noise(dest, ftype, f0, f1, t, dur, vol) {
+  function noise(dest, ftype, f0, f1, t, dur, vol, att, q) {
     const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-    s.buffer = noiseBuf;
+    s.buffer = noiseBuf; s.loop = true;
     f.type = ftype;
+    if (q) f.Q.value = q;
     f.frequency.setValueAtTime(f0, t);
     if (f1) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    g.gain.setValueAtTime(vol, t);
+    if (att) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + att); }
+    else g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f); f.connect(g); g.connect(dest);
     s.start(t, Math.random() * 0.5, dur + 0.02);
   }
 
+  // detuned sawtooth ensemble: brass when the filter opens fast, strings with a slow swell
+  function ens(dest, m, t, dur, vol, att, lp, open) {
+    const f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = 'lowpass'; f.Q.value = 1.2;
+    if (open) {
+      f.frequency.setValueAtTime(lp * 0.15, t);
+      f.frequency.linearRampToValueAtTime(lp, t + open);
+      f.frequency.exponentialRampToValueAtTime(lp * 0.4, t + dur);
+    } else f.frequency.value = lp;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + att);
+    g.gain.setValueAtTime(vol, t + Math.max(att, dur * 0.6));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    f.connect(g); g.connect(dest);
+    for (const det of [-10, 0, 9]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth'; o.frequency.value = hz(m); o.detune.value = det;
+      o.connect(f); o.start(t); o.stop(t + dur + 0.02);
+    }
+  }
+  const brass = (d, m, t, dur, vol) => ens(d, m, t, dur, vol, 0.03, 3200, 0.08);
+  const strings = (d, m, t, dur, vol) => ens(d, m, t, dur, vol, Math.min(0.5, dur * 0.3), 1500, 0);
+
   // notes in semitones from `base`, one blip each `gap` seconds
   function arp(type, base, steps, t, gap, len, vol) {
     steps.forEach((s, i) => tone(sfxBus, type, hz(base + s), 0, t + i * gap, len, vol));
+  }
+  function fanfare(base, steps, t, gap, len, vol) {
+    steps.forEach((s, i) => brass(sfxBus, base + s, t + i * gap, len, vol));
+  }
+
+  // explosion: noise blast + sub drop + debris crackle
+  function boom(t, size) {
+    noise(sfxBus, 'lowpass', 3500, 60, t, 0.5 + size * 0.5, 0.5 + size * 0.4);
+    tone(sfxBus, 'sine', 120, 28, t, 0.35 + size * 0.4, 0.5 + size * 0.4);
+    for (let i = 0; i < 2 + size * 5; i++) noise(sfxBus, 'bandpass', 1500 + Math.random() * 3500, 0, t + 0.05 + Math.random() * 0.35 * (1 + size), 0.03, 0.12 + size * 0.1, 0, 4);
   }
 
   // ---------- sfx (each returns its approximate duration) ----------
   const PENTA = [0, 2, 4, 7, 9];
   const SFX = {
-    launch: t => { tone(sfxBus, 'sine', 300, 1000, t, 0.14, 0.4); noise(sfxBus, 'highpass', 3000, 6000, t, 0.08, 0.1); return 0.15; },
-    paddle: t => { tone(sfxBus, 'triangle', 260, 120, t, 0.09, 0.55); tone(sfxBus, 'square', 520, 300, t, 0.04, 0.12); return 0.1; },
-    wall: t => { tone(sfxBus, 'triangle', 540, 420, t, 0.05, 0.22); return 0.06; },
-    brick: t => { tone(sfxBus, 'square', 760, 560, t, 0.07, 0.2); noise(sfxBus, 'highpass', 4000, 0, t, 0.03, 0.15); return 0.08; },
+    // blaster shot
+    launch: t => {
+      tone(sfxBus, 'sawtooth', 1900, 220, t, 0.16, 0.2, 0.002, 5000);
+      tone(sfxBus, 'square', 1400, 180, t, 0.12, 0.08, 0.002, 3500);
+      tone(sfxBus, 'sine', 130, 50, t, 0.12, 0.35);
+      return 0.17;
+    },
+    // deflector shield on the paddle
+    paddle: t => {
+      tone(sfxBus, 'sine', 230, 90, t, 0.12, 0.5);
+      tone(sfxBus, 'sawtooth', 760, 360, t, 0.08, 0.09, 0.003, 2600);
+      noise(sfxBus, 'bandpass', 1400, 500, t, 0.06, 0.12, 0, 2);
+      return 0.13;
+    },
+    wall: t => { tone(sfxBus, 'triangle', 880, 620, t, 0.05, 0.13); return 0.06; },
+    // armour plate dented
+    brick: t => {
+      noise(sfxBus, 'bandpass', 1500, 600, t, 0.08, 0.32, 0, 3);
+      tone(sfxBus, 'square', 300, 150, t, 0.08, 0.13, 0.002, 1800);
+      return 0.09;
+    },
+    // small explosion; pitch still climbs with the combo so chains feel rewarding
     brickBreak: (t, c) => {
-      const i = Math.min(Math.max((c | 0) - 1, 0), 10);          // 2 octaves of pentatonic, then capped
+      const i = Math.min(Math.max((c | 0) - 1, 0), 10);
       const m = 72 + Math.floor(i / 5) * 12 + PENTA[i % 5];
-      tone(sfxBus, 'square', hz(m), 0, t, 0.13, 0.22);
-      tone(sfxBus, 'triangle', hz(m + 12), 0, t, 0.17, 0.2);
-      noise(sfxBus, 'bandpass', 2500, 800, t, 0.07, 0.25);
-      return 0.18;
+      noise(sfxBus, 'lowpass', 3200, 150, t, 0.26, 0.38);
+      tone(sfxBus, 'sine', 150, 40, t, 0.2, 0.42);
+      tone(sfxBus, 'sawtooth', hz(m), 0, t, 0.12, 0.09, 0.003, 3500);
+      tone(sfxBus, 'triangle', hz(m + 12), 0, t, 0.15, 0.13);
+      return 0.27;
     },
-    steel: t => { tone(sfxBus, 'sine', 1250, 1200, t, 0.12, 0.3); tone(sfxBus, 'sine', 1870, 1850, t, 0.09, 0.2); noise(sfxBus, 'highpass', 5000, 0, t, 0.03, 0.2); return 0.13; },
-    explosion: t => {
-      noise(sfxBus, 'lowpass', 3000, 90, t, 0.55, 0.9);
-      tone(sfxBus, 'sine', 130, 35, t, 0.45, 0.8);
-      return 0.6;
-    },
-    powerup: t => { arp('square', 72, [0, 4, 7, 12], t, 0.055, 0.1, 0.2); return 0.3; },
+    // ricochet off armour
+    steel: t => { tone(sfxBus, 'sine', 2600, 900, t, 0.2, 0.17); noise(sfxBus, 'highpass', 5000, 0, t, 0.03, 0.2); return 0.21; },
+    explosion: t => { boom(t, 1); return 1; },
+    powerup: t => { fanfare(67, [0, 4, 7, 12], t, 0.06, 0.18, 0.12); arp('triangle', 79, [0, 4, 7, 12], t, 0.06, 0.12, 0.12); return 0.4; },
     powerdown: t => { tone(sfxBus, 'sawtooth', 600, 120, t, 0.35, 0.22, 0.004, 2000); return 0.36; },
-    laser: t => { tone(sfxBus, 'sawtooth', 1600, 260, t, 0.1, 0.18, 0.003, 4000); return 0.11; },
-    shield: t => { tone(sfxBus, 'sine', 500, 1100, t, 0.18, 0.35); tone(sfxBus, 'triangle', 1000, 2200, t, 0.14, 0.15); return 0.2; },
+    // twin blaster cannons
+    laser: t => {
+      tone(sfxBus, 'sawtooth', 2400, 300, t, 0.11, 0.14, 0.002, 6000);
+      tone(sfxBus, 'square', 1800, 240, t + 0.015, 0.09, 0.07, 0.002, 4000);
+      return 0.12;
+    },
+    // force field
+    shield: t => {
+      tone(sfxBus, 'sine', 300, 900, t, 0.3, 0.28);
+      tone(sfxBus, 'sine', 304, 912, t, 0.3, 0.22);
+      noise(sfxBus, 'bandpass', 800, 3000, t, 0.25, 0.08, 0.05, 2);
+      return 0.31;
+    },
     coin: t => { tone(sfxBus, 'square', hz(83), 0, t, 0.06, 0.18); tone(sfxBus, 'square', hz(88), 0, t + 0.06, 0.16, 0.18); return 0.24; },
-    extraLife: t => { arp('square', 72, [0, 4, 7, 12, 16, 19], t, 0.075, 0.14, 0.2); arp('triangle', 60, [0, 4, 7, 12, 16, 19], t, 0.075, 0.2, 0.25); return 0.65; },
-    lifeLost: t => { tone(sfxBus, 'sawtooth', 500, 50, t, 0.55, 0.3, 0.005, 1500); noise(sfxBus, 'lowpass', 1500, 100, t, 0.4, 0.4); return 0.6; },
-    levelClear: t => { arp('square', 67, [0, 4, 7, 12, 7, 12, 16, 19], t, 0.09, 0.16, 0.2); arp('triangle', 55, [0, 4, 7, 12, 7, 12, 16, 19], t, 0.09, 0.22, 0.25); return 1; },
-    gameOver: t => { arp('sawtooth', 64, [0, -2, -4, -7, -12], t, 0.2, 0.35, 0.18); return 1.3; },
+    extraLife: t => {
+      fanfare(60, [0, 4, 7], t, 0.1, 0.2, 0.13);
+      [72, 76, 79].forEach(m => brass(sfxBus, m, t + 0.3, 0.6, 0.09));
+      return 0.95;
+    },
+    // hull hit: rumble and power drop, not scary
+    lifeLost: t => {
+      noise(sfxBus, 'lowpass', 2500, 80, t, 0.7, 0.55);
+      tone(sfxBus, 'sawtooth', 420, 45, t, 0.7, 0.26, 0.005, 1200);
+      return 0.72;
+    },
+    // jump to hyperspace: rising whoosh, then a victory brass call
+    levelClear: t => {
+      noise(sfxBus, 'bandpass', 200, 6000, t, 1.6, 0.3, 1.0, 1.5);
+      tone(sfxBus, 'sawtooth', 70, 900, t, 1.4, 0.14, 0.8, 2200);
+      fanfare(67, [0, 5, 9, 12], t + 0.1, 0.11, 0.2, 0.12);
+      [72, 76, 79].forEach(m => brass(sfxBus, m, t + 0.55, 0.9, 0.08));
+      return 1.6;
+    },
+    gameOver: t => {
+      fanfare(52, [12, 10, 8, 7], t, 0.32, 0.45, 0.13);
+      tone(sfxBus, 'sine', hz(40) * 1.04, hz(40), t + 1.28, 1.2, 0.6);
+      return 2.4;
+    },
+    // red alert klaxon + war drums
     boss: t => {
-      tone(sfxBus, 'sawtooth', 70, 45, t, 1.1, 0.4, 0.05, 500);
-      for (let i = 0; i < 3; i++) tone(sfxBus, 'square', i % 2 ? 330 : 440, 0, t + i * 0.3, 0.22, 0.14, 0.01, 1500);
-      noise(sfxBus, 'lowpass', 200, 800, t, 1, 0.3);
-      return 1.2;
+      for (let i = 0; i < 3; i++) {
+        tone(sfxBus, 'sawtooth', 500, 760, t + i * 0.42, 0.34, 0.14, 0.03, 2200);
+        tone(sfxBus, 'sine', 140, 60, t + i * 0.42, 0.35, 0.6);
+      }
+      tone(sfxBus, 'sawtooth', 55, 42, t, 1.4, 0.3, 0.05, 400);
+      return 1.4;
     },
-    bossHit: t => { noise(sfxBus, 'bandpass', 1800, 500, t, 0.12, 0.5); tone(sfxBus, 'square', 260, 70, t, 0.14, 0.35, 0.003, 1800); return 0.15; },
+    bossHit: t => {
+      noise(sfxBus, 'lowpass', 3000, 200, t, 0.2, 0.5);
+      tone(sfxBus, 'square', 200, 60, t, 0.16, 0.26, 0.003, 1500);
+      tone(sfxBus, 'sine', 90, 40, t, 0.2, 0.45);
+      return 0.21;
+    },
+    // chain of explosions, then the victory fanfare
     bossDown: t => {
-      noise(sfxBus, 'lowpass', 4000, 60, t, 1.2, 1);
-      tone(sfxBus, 'sine', 150, 30, t, 1, 0.9);
-      arp('square', 60, [0, 4, 7, 12, 16, 19, 24], t + 0.4, 0.09, 0.3, 0.22);
-      return 1.5;
+      boom(t, 1); boom(t + 0.3, 0.6); boom(t + 0.65, 1);
+      fanfare(60, [0, 4, 7, 12], t + 1, 0.12, 0.24, 0.14);
+      [64, 67, 72, 76].forEach(m => brass(sfxBus, m, t + 1.48, 1.2, 0.08));
+      return 2.7;
     },
+    // EMP buzz
     stun: t => {
       const o = ctx.createOscillator(), g = ctx.createGain(), l = ctx.createOscillator(), lg = ctx.createGain();
       o.type = 'sawtooth'; o.frequency.value = 90;
@@ -102,12 +194,23 @@
       o.start(t); l.start(t); o.stop(t + 0.37); l.stop(t + 0.37);
       return 0.37;
     },
-    event: t => { for (let i = 0; i < 2; i++) { tone(sfxBus, 'triangle', 620, 0, t + i * 0.16, 0.12, 0.3); tone(sfxBus, 'triangle', 830, 0, t + i * 0.16 + 0.07, 0.1, 0.25); } return 0.4; },
+    // incoming transmission
+    event: t => {
+      noise(sfxBus, 'bandpass', 2000, 900, t, 0.12, 0.12, 0, 6);
+      for (let i = 0; i < 2; i++) { tone(sfxBus, 'square', 1046, 0, t + 0.1 + i * 0.16, 0.08, 0.12, 0.003, 3000); tone(sfxBus, 'square', 784, 0, t + 0.18 + i * 0.16, 0.08, 0.12, 0.003, 3000); }
+      return 0.45;
+    },
     menu: t => { tone(sfxBus, 'sine', 640, 700, t, 0.05, 0.25); return 0.06; },
     select: t => { arp('square', 76, [0, 7], t, 0.06, 0.1, 0.2); return 0.2; },
     buy: t => { arp('square', 79, [0, 5, 12], t, 0.06, 0.12, 0.2); noise(sfxBus, 'highpass', 6000, 0, t, 0.05, 0.12); return 0.3; },
     error: t => { tone(sfxBus, 'square', 170, 0, t, 0.1, 0.2, 0.004, 1200); tone(sfxBus, 'square', 130, 0, t + 0.12, 0.16, 0.2, 0.004, 1200); return 0.3; },
-    start: t => { tone(sfxBus, 'sawtooth', 200, 900, t, 0.3, 0.2, 0.01, 3000); arp('square', 72, [0, 4, 7, 12], t + 0.25, 0.07, 0.25, 0.2); return 0.7; },
+    // engines ignite, then a brass stab
+    start: t => {
+      noise(sfxBus, 'bandpass', 150, 1500, t, 0.7, 0.3, 0.4, 1.5);
+      tone(sfxBus, 'sawtooth', 60, 240, t, 0.7, 0.22, 0.3, 900);
+      [57, 64, 69].forEach(m => brass(sfxBus, m, t + 0.55, 0.5, 0.11));
+      return 1.05;
+    },
   };
   const MIN_GAP = { wall: 0.04, brick: 0.03, brickBreak: 0.03, coin: 0.05, laser: 0.05, paddle: 0.04, steel: 0.04, menu: 0.03 };
 
@@ -124,26 +227,26 @@
     } catch (e) { /* audio must never break the game */ }
   };
 
-  // ---------- music ----------
+  // ---------- music: synth orchestra (brass, strings, war drums) ----------
   const MIN = [0, 3, 7], MAJ = [0, 4, 7];
   const m_ = r => [r, MIN], M_ = r => [r, MAJ];
   const SONGS = {
     play: {
-      bpm: 120,
+      bpm: 116,
       prog: [
         [m_(57), M_(53), M_(60), M_(55), m_(57), M_(53), M_(55), M_(55)],
         [M_(53), M_(55), m_(57), m_(57), M_(53), M_(55), M_(60), M_(52)],
       ],
     },
     boss: {
-      bpm: 140,
+      bpm: 138,
       prog: [
         [m_(50), M_(46), m_(55), M_(57), m_(50), M_(46), M_(48), M_(57)],
         [m_(50), m_(50), M_(46), M_(46), m_(43), m_(43), M_(45), M_(45)],
       ],
     },
     menu: {
-      bpm: 96,
+      bpm: 84,
       prog: [
         [m_(57), m_(57), M_(53), M_(53), M_(60), M_(60), M_(55), M_(55)],
         [M_(53), M_(53), M_(55), M_(55), m_(57), m_(57), m_(52), m_(52)],
@@ -156,9 +259,9 @@
     [[0, 3, 2], [2, 2, 2], [4, 1, 3], [8, 2, 2], [10, 3, 2], [12, 2, 4]],
   ];
 
-  const kick = (d, t, v) => { tone(d, 'sine', 150, 45, t, 0.17, v); };
-  const snare = (d, t, v) => { noise(d, 'bandpass', 1900, 0, t, 0.13, v); tone(d, 'triangle', 200, 130, t, 0.08, v * 0.5); };
-  const hat = (d, t, v) => { noise(d, 'highpass', 7500, 0, t, 0.035, v); };
+  const taiko = (d, t, v, f) => { tone(d, 'sine', (f || 70) * 2.2, f || 70, t, 0.4, v); noise(d, 'lowpass', 900, 120, t, 0.14, v * 0.5); };
+  const snare = (d, t, v) => { noise(d, 'bandpass', 1700, 0, t, 0.18, v); tone(d, 'triangle', 200, 130, t, 0.08, v * 0.5); };
+  const timp = (d, t, v, m) => { tone(d, 'sine', hz(m) * 1.04, hz(m), t, 0.9, v); noise(d, 'lowpass', 500, 80, t, 0.25, v * 0.35); };
 
   function playStep(name, s, t, sd, d) {
     const song = SONGS[name];
@@ -169,33 +272,35 @@
     const fill = bar % 8 === 7 && st >= 12;
 
     if (name === 'play') {
-      if (st % 4 === 0) kick(d, t, 0.9);
-      if (st === 4 || st === 12) { snare(d, t, 0.45); noise(d, 'highpass', 1200, 0, t, 0.1, 0.2); }
-      if (fill && st % 2 === 0) snare(d, t, 0.25);
-      if (st % 4 === 2) hat(d, t, 0.2); else if (bar % 4 === 3 && st % 2) hat(d, t, 0.1);
-      if (st % 2 === 0) tone(d, 'sawtooth', hz(bm + [0, 0, 12, 0, 0, 12, 0, 12][st / 2]), 0, t, sd * 1.9, 0.5, 0.004, 700);
-      tone(d, 'square', hz(tones[[0, 1, 2, 1][st % 4]] + 12), 0, t, sd * 0.8, 0.12, 0.003, 2500);
-      if (st === 0) tones.slice(0, 3).forEach(m => tone(d, 'triangle', hz(m), 0, t, sd * 16, 0.12, 0.25));
-      if (bar % 8 >= 4) for (const [ls, ti, len] of LEAD[bar % 2]) if (ls === st) tone(d, 'square', hz(tones[ti] + 12), 0, t, sd * len * 0.9, 0.2, 0.01, 3500);
-    } else if (name === 'boss') {
-      if (st % 4 === 0 || (bar % 2 && st === 10)) kick(d, t, 1);
-      if (st === 4 || st === 12) { snare(d, t, 0.5); noise(d, 'highpass', 1200, 0, t, 0.1, 0.25); }
-      if (fill && st % 2 === 0) snare(d, t, 0.3);
-      if (st % 2 === 0) hat(d, t, 0.22); else hat(d, t, 0.08);
-      tone(d, 'sawtooth', hz(bm + (st % 8 === 7 ? 12 : 0)), 0, t, sd * 0.85, 0.55, 0.003, 600);
-      tone(d, 'sawtooth', hz(tones[[0, 1, 2, 3][st % 4]] + 12), 0, t, sd * 0.6, 0.1, 0.003, 2200);
-      if (st === 0) tones.slice(0, 3).forEach(m => tone(d, 'triangle', hz(m), 0, t, sd * 16, 0.12, 0.15));
-      if (bar % 4 >= 2 && [0, 3, 6, 10, 12].includes(st)) tone(d, 'square', hz(tones[st % 3] + 12), 0, t, sd * 2, 0.18, 0.005, 3000);
-    } else {
-      if (st % 8 === 0) kick(d, t, 0.5);
-      if (st % 4 === 2) hat(d, t, 0.1);
-      if (st === 0) tone(d, 'sawtooth', hz(bm), 0, t, sd * 14, 0.35, 0.05, 400);
-      if (st === 0) tones.slice(0, 3).forEach(m => tone(d, 'triangle', hz(m), 0, t, sd * 16, 0.14, 0.4));
-      if (st % 2 === 0) {
-        const m = tones[[0, 1, 2, 3, 2, 3, 1, 2][st / 2]] + 12;
-        tone(d, 'triangle', hz(m), 0, t, sd * 1.8, 0.3, 0.004);
-        tone(d, 'sine', hz(m), 0, t + sd * 3, sd * 1.8, 0.12, 0.004);
+      // war drums: DUM . . . . . DUM . DUM, snare on 2 and 4, tom roll into each phrase
+      if (st === 0 || st === 6 || st === 8) taiko(d, t, st === 0 ? 0.9 : 0.6);
+      if (st === 4 || st === 12) snare(d, t, 0.32);
+      if (fill) taiko(d, t, 0.35 + (st - 12) * 0.1, 140 - (st - 12) * 20);
+      // low strings gallop: da-da-dum on every beat
+      if (st % 4 !== 1) tone(d, 'sawtooth', hz(bm + (st % 4 === 0 ? 12 : 0)), 0, t, sd * 0.9, 0.42, 0.004, 900);
+      if (st === 0) {
+        tones.slice(0, 3).forEach(m => strings(d, m, t, sd * 16, 0.05));
+        tones.slice(0, 3).forEach(m => brass(d, m, t, sd * 2.5, 0.06));
       }
+      if (st === 14 && bar % 2) tones.slice(0, 3).forEach(m => brass(d, m, t, sd * 1.5, 0.05));
+      if (bar % 8 >= 4) for (const [ls, ti, len] of LEAD[bar % 2]) if (ls === st) brass(d, tones[ti] + 12, t, sd * len * 0.95, 0.09);
+    } else if (name === 'boss') {
+      if ([0, 3, 6, 8, 12].includes(st) || (bar % 2 && st === 10)) taiko(d, t, st % 8 === 0 ? 1 : 0.6, 60);
+      if (st === 4 || st === 12) snare(d, t, 0.4);
+      if (fill) snare(d, t, 0.25);
+      // relentless 16th ostinato with a menacing half-step
+      tone(d, 'sawtooth', hz(bm + [0, 0, 12, 0, 0, 12, 0, 1][st % 8]), 0, t, sd * 0.85, 0.42, 0.003, 700);
+      if (st === 0) tones.slice(0, 3).forEach(m => strings(d, m, t, sd * 16, 0.05));
+      if (st === 2 || st === 10) tones.slice(0, 3).forEach(m => brass(d, m, t, sd * 1.2, 0.06));
+      if (bar % 4 >= 2 && [0, 3, 6, 10, 12].includes(st)) brass(d, tones[st % 3] + 12, t, sd * 2, 0.08);
+    } else {
+      // menu: slow, wide and heroic
+      if (st === 0) timp(d, t, 0.55, bm + 12);
+      if (bar % 4 === 3 && st >= 12) timp(d, t, 0.2 + (st - 12) * 0.08, bm + 12);
+      if (st === 0) tones.slice(0, 3).forEach(m => strings(d, m, t, sd * 16, 0.06));
+      if (st === 0) tone(d, 'sawtooth', hz(bm), 0, t, sd * 14, 0.3, 0.05, 400);
+      if (bar % 4 >= 2) for (const [ls, ti, len] of LEAD[bar % 2]) if (ls === st) brass(d, tones[ti], t, sd * len * 0.95, 0.08);
+      if (st % 2 === 0) tone(d, 'triangle', hz(tones[[0, 1, 2, 3, 2, 3, 1, 2][st / 2]] + 24), 0, t, sd * 1.8, 0.1, 0.004);
     }
   }
 
