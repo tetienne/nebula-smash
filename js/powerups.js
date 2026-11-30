@@ -147,7 +147,7 @@
     const pool = [];
     for (const id in TYPES) {
       const T = TYPES[id];
-      if (T.bad && skill < 0.3) continue;
+      if (T.bad) continue;  // no power-downs for young players
       if (id === 'multi' && G.balls.length >= 12) continue;
       pool.push(id); total += T.w;
     }

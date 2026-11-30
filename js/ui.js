@@ -13,7 +13,7 @@
   const font = (size, wt) => `${wt || 700} ${size}px Orbitron, sans-serif`;
   const hsl = (h, s, l) => `hsl(${((h % 360) + 360) % 360},${s}%,${l}%)`;
   const fmt = n => String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  // level number -> "sector-sub" (5 levels per sector, same grouping as G.checkpoint)
+  // level number -> "sector-sub" (5 levels per sector)
   const sec = n => `${Math.floor((n - 1) / 5) + 1}-${((n - 1) % 5) + 1}`;
   const ease = v => v * v * (3 - 2 * v);
   const rnd = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -693,7 +693,7 @@
     else shownScore += (G.score - shownScore) * Math.min(1, dt * 9);
     txt(ctx, 'SCORE', 24, 14, 9, C.dim, 'left', 700, 2);
     txt(ctx, fmt(shownScore), 24, 32, 22, '#e6fcff', 'left');
-    if (G.combo >= 5) {
+    if (G.combo >= 3) {
       const col = G.combo >= 20 ? C.gold : G.combo >= 10 ? C.mag : C.amber;
       txt(ctx, 'COMBO', 205, 14, 9, col, 'center', 700, 2);
       txt(ctx, 'x' + G.combo, 205, 32, 17, col);
@@ -801,7 +801,7 @@
     }
     txt(ctx, '+' + fmt(G.runCoins) + ' ◆ gagnés', W / 2, 422, 18, C.gold);
 
-    txt(ctx, 'Reprise au secteur ' + sec(G.checkpoint()), W / 2, 500, 20, C.green, 'center', 700, 2);
+    txt(ctx, 'Reprise au secteur ' + sec(G.level), W / 2, 500, 20, C.green, 'center', 700, 2);
 
     if (s > 1) {
       const pa = clamp((s - 1) / 0.5, 0, 1) * (0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * TAU * 0.7)));

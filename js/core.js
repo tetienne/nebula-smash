@@ -7,7 +7,7 @@
   // control feel knobs (logical px). TOUCH_SENS / MOUSE_SENS: paddle px per finger / mouse px moved.
   // RELATIVE_MAX_SPEED caps finger/touchpad moves; HELP_AFTER: seconds without a hit before a helper capsule.
   const TOUCH_SENS = 1.0, MOUSE_SENS = 0.6, RELATIVE_MAX_SPEED = 1000, PADDLE_MAX_SPEED = 1300, KEY_SPEED = 750;
-  const HELP_AFTER = 12;
+  const HELP_AFTER = 6;
   const INTRO = 1.9, FLY = 0.75;  // level assembly: total seconds, seconds per brick flight
   const easeOutBack = t => 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2);
 
@@ -150,7 +150,7 @@
     G.addScore(10 * (b.maxHp || 1) * (b.type === 'steel' ? 5 : 1), cx, cy);
     G.fx.burst(cx, cy, b.color || '#0ff', 14);
     G.sfx('brickBreak', G.combo);
-    if (G.combo > 0 && G.combo % 10 === 0) G.fx.text(cx, cy - 20, 'COMBO x' + G.combo, '#ff4fd8', 24);
+    if (G.combo === 3 || (G.combo >= 5 && G.combo % 5 === 0)) G.fx.text(cx, cy - 20, 'COMBO x' + G.combo, '#ff4fd8', 20 + Math.min(G.combo, 20) * 0.6);
     if (b.type === 'gold') G.addCoins(10, cx, cy); else if (Math.random() < 0.35) G.addCoins(1);
     if (b.type === 'explosive') {
       G.sfx('explosion'); G.fx.shake(8); G.fx.burst(cx, cy, '#ff7a1a', 40);
@@ -252,8 +252,6 @@
     setState('clear');
   }
 
-  // checkpoint = first level of the current 5-level sector
-  G.checkpoint = () => Math.floor((G.level - 1) / 5) * 5 + 1;
 
   // ---------- update ----------
   function update(dt) {
@@ -312,12 +310,12 @@
     for (const b of G.balls) if (b.stuck) { stuck = true; b.x = p.x + b.offset; b.y = p.y - b.r - 1; }
     if (stuck && G.intro <= 0) { G.launchTimer -= dt; if (G.launchTimer <= 0) G.launch(); }
 
-    // stuck hunting the last bricks: drop a helper right above the paddle, alternating laser / multi-ball
+    // stuck hunting the last bricks: drop a helper right above the paddle, alternating fireball (reaches any brick) / multi-ball
     if (!stuck && G.intro <= 0 && (G.sinceHit += dt) > HELP_AFTER && G.powerups.spawn) {
       G.sinceHit = 0;
       G.helpN = (G.helpN || 0) + 1;
       const x = clamp(p.x, 60, W - 60);
-      G.powerups.spawn(G.helpN % 2 ? 'laser' : 'multi', x, p.y - 260);
+      G.powerups.spawn(G.helpN % 2 ? 'fire' : 'multi', x, p.y - 260);
       G.fx.text(x, p.y - 290, 'RENFORT !', '#4fffa0', 24);
       G.sfx('event');
     }
@@ -473,7 +471,7 @@
     G.audio.unlock();
     if (G.state === 'menu') { if (!G.ui.menuClick(x, y)) G.startGame(1); }
     else if (G.state === 'shop') G.ui.shopClick(x, y);
-    else if (G.state === 'over') { if (G.stateT > 1) G.startGame(G.checkpoint()); }
+    else if (G.state === 'over') { if (G.stateT > 1) G.startGame(G.level); }  // retry the same level, never replay cleared ones
     else if (G.state === 'play') { if (G.paused) G.paused = false; else if (G.intro <= 0) G.launch(); }
   }
 

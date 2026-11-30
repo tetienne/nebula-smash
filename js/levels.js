@@ -423,7 +423,7 @@
       const s = b.shots[i];
       s.x += s.vx * dt; s.y += s.vy * dt; s.age = (s.age || 0) + dt;
       if (Math.abs(s.x - p.x) < p.w / 2 + s.r && s.y + s.r > p.y && s.y - s.r < p.y + p.h) {
-        G.stunPaddle(0.8); G.fx.burst(s.x, s.y, s.col, 18); G.fx.shake(4);
+        G.stunPaddle(0.4); G.fx.burst(s.x, s.y, s.col, 18); G.fx.shake(4);
         b.shots.splice(i, 1);
       } else if (s.y > H + 30 || s.x < -30 || s.x > W + 30) b.shots.splice(i, 1);
     }
@@ -482,7 +482,7 @@
 
   function makeBoss(n, skill, name, col, w, h, spec) {
     const idx = n / 5;
-    const maxHp = Math.min(80, Math.round((22 + Math.min(idx - 1, 10) * 5) * (1 + 0.4 * skill)));
+    const maxHp = Math.min(60, Math.round((14 + Math.min(idx - 1, 10) * 4) * (1 + 0.4 * skill)));
     const b = {
       name, col, x: (W - w) / 2, y: 104, w, h, hp: maxHp, maxHp, dead: false, flash: 0,
       idx, skill, t: 0, ph: 0, cool: 1.6, started: false, shots: [], tels: [], shown: 1,
