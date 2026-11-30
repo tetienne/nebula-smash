@@ -27,7 +27,8 @@ No framework, no build step, no dependency: the folder you see is the game.
 | Mouse / touchpad | move (captured after the first click) | click |
 | Keyboard | arrows or A/D | Space |
 
-P pauses, M mutes, S opens the hangar from the menu, Escape releases the mouse.
+The pause button (top right, or P) opens a pause screen with Resume and Main menu.
+M mutes, S opens the hangar from the menu, Escape releases the mouse.
 
 ## Install on an iPad
 

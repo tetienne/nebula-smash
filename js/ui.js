@@ -476,7 +476,7 @@
     });
 
     txt(ctx, 'SOURIS / FLÈCHES : bouger   ·   CLIC ou ESPACE : lancer', W / 2, 500, 13, '#a9b6e6');
-    txt(ctx, 'TABLETTE : glisse le doigt n\'importe où   ·   tape pour lancer   ·   P pause   ·   M son', W / 2, 526, 13, '#a9b6e6');
+    txt(ctx, 'TABLETTE : glisse le doigt   ·   tape pour lancer   ·   bouton en haut à droite : pause', W / 2, 526, 13, '#a9b6e6');
 
     const hov = G.mouse.active && inRect(G.mouse.x, G.mouse.y, BTN);
     cutRect(ctx, BTN.x, BTN.y, BTN.w, BTN.h, 14);
@@ -722,6 +722,8 @@
     const slots = Math.max(3, Math.min(5, G.lives));
     for (let i = 0; i < slots; i++) shipIcon(ctx, 694 + i * 22, 22, i < G.lives);
 
+    if (G.state === 'play' && !G.paused) drawPauseButton(ctx);
+
     txt(ctx, 'CRISTAUX', 912, 14, 9, C.dim, 'right', 700, 2);
     txt(ctx, '◆ ' + fmt(G.save.coins), 912, 32, 16, C.gold, 'right');
     if (G.save.muted) {
@@ -814,12 +816,37 @@
     cursor(ctx);
   }
 
+  // ---------- pause: on-screen button (touch has no P key) + resume / main menu ----------
+  const PAUSE_BTN = { x: 902, y: 56, w: 46, h: 36 };
+  const RESUME_BTN = { x: W / 2 - 150, y: 360, w: 300, h: 64 };
+  const MENU_BTN = { x: W / 2 - 150, y: 452, w: 300, h: 54 };
+  // generous hit zone around the small drawn button, for small fingers
+  const hitPause = (x, y) => x >= 860 && y >= 48 && y <= 120;
+
+  function drawPauseButton(ctx) {
+    const b = PAUSE_BTN;
+    cutRect(ctx, b.x, b.y, b.w, b.h, 8);
+    ctx.fillStyle = 'rgba(46,242,255,.12)'; ctx.fill(); neon(ctx, C.cyan, 1.2, 0.7);
+    ctx.fillStyle = C.cyan;
+    ctx.fillRect(b.x + 15, b.y + 10, 5, 16); ctx.fillRect(b.x + 26, b.y + 10, 5, 16);
+  }
+
+  function button(ctx, r, label, size, col, fill) {
+    cutRect(ctx, r.x, r.y, r.w, r.h, 14);
+    ctx.fillStyle = fill; ctx.fill(); neon(ctx, col, 1.6);
+    txt(ctx, label, r.x + r.w / 2, r.y + r.h / 2 + 1, size, '#fff', 'center', 700, 3);
+  }
+
   function drawPause(ctx) {
     ctx.fillStyle = 'rgba(2,1,12,.7)'; ctx.fillRect(0, 0, W, H);
-    bigText(ctx, 'PAUSE', W / 2, 310, 76, '#8fe9ff', '#2a4fd0', C.cyan, 8);
-    txt(ctx, 'CLIQUE OU APPUIE SUR P POUR REPRENDRE', W / 2, 390, 16, C.cyan, 'center', 700, 3);
-    txt(ctx, 'M : son', W / 2, 424, 13, C.dim);
+    bigText(ctx, 'PAUSE', W / 2, 270, 76, '#8fe9ff', '#2a4fd0', C.cyan, 8);
+    button(ctx, RESUME_BTN, 'REPRENDRE', 24, C.cyan, 'rgba(46,242,255,.2)');
+    button(ctx, MENU_BTN, 'MENU PRINCIPAL', 18, C.vio, 'rgba(138,92,255,.18)');
+    txt(ctx, 'Touche n\'importe où pour reprendre   ·   P pause   ·   M son', W / 2, 560, 13, C.dim);
+    cursor(ctx);
   }
+
+  const pauseClick = (x, y) => (inRect(x, y, MENU_BTN) ? 'menu' : 'resume');
 
   Object.assign(G.ui, {
     drawMenu: wrap(drawMenu), menuClick,
@@ -830,6 +857,6 @@
     drawLevelTitle: wrap(drawLevelTitle),
     drawClear: wrap(drawClear),
     drawOver: wrap(drawOver),
-    drawPause: wrap(drawPause),
+    drawPause: wrap(drawPause), pauseClick, hitPause,
   });
 })();

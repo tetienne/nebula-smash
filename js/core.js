@@ -473,13 +473,23 @@
     if (G.state === 'menu') { if (!G.ui.menuClick(x, y)) G.startGame(1); }
     else if (G.state === 'shop') G.ui.shopClick(x, y);
     else if (G.state === 'over') { if (G.stateT > 1) G.startGame(G.level); }  // retry the same level, never replay cleared ones
-    else if (G.state === 'play') { if (G.paused) G.paused = false; else if (G.intro <= 0) G.launch(); }
+    else if (G.state === 'play') {
+      if (!G.paused) { if (G.intro <= 0) G.launch(); }
+      else if (G.ui.pauseClick(x, y) === 'menu') G.quitToMenu();
+      else G.paused = false;
+    }
   }
 
   // Mouse/touchpad: follows the cursor until the first click in play, then pointer lock = relative movement
   // (cursor can't leave the window, sensitivity tunable). Touch/pen: relative drag from anywhere on screen
   // (no jump to the finger, finger never hides the paddle), and in play a short tap launches.
   let drag = null, wake = null;
+  function pause() { G.paused = true; G.sfx('menu'); if (locked()) document.exitPointerLock(); }  // free cursor for the pause buttons
+  G.quitToMenu = function () {
+    G.save.best = Math.max(G.save.best, G.score); G.persist();
+    G.paused = false; G.balls = [];
+    G.music.setMode('menu'); setState('menu'); G.sfx('menu');
+  };
   // iPad in a Safari tab: go fullscreen and keep the screen awake. Needs a pointerup (iOS user activation).
   function immersive() {
     if (navigator.wakeLock && !wake) navigator.wakeLock.request('screen').then(l => { wake = l; l.onrelease = () => { wake = null; }; }).catch(() => {});
@@ -513,6 +523,7 @@
       e.preventDefault();
       const p = toCanvas(e);
       if (e.pointerType === 'mouse') {
+        if (G.state === 'play' && !G.paused && !locked() && G.ui.hitPause(p.x, p.y)) { pause(); return; }
         // while locked, clientX is frozen where the lock started: don't let it move the paddle
         if (!locked()) { G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.active = true; G.target = p.x; }
         onAction(p.x, p.y);
@@ -526,11 +537,12 @@
     });
     window.addEventListener('pointerup', e => {
       if (!drag || e.pointerId !== drag.id) return;
-      const tap = drag.moved < 15 && performance.now() - drag.t < 350;
+      const d = drag, tap = d.moved < 15 && performance.now() - d.t < 350;
       drag = null;
       G.audio.unlock();
       immersive();  // iOS Safari only unlocks audio on touchend/click, not pointerdown
-      if (tap && G.state === 'play') onAction(-1, -1);
+      // decided on release so a drag that starts in the corner still moves the paddle
+      if (tap && G.state === 'play') { if (!G.paused && G.ui.hitPause(d.x0, d.y0)) pause(); else onAction(d.x0, d.y0); }
     });
     window.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) drag = null; });
     window.addEventListener('contextmenu', e => e.preventDefault());
@@ -543,7 +555,7 @@
       if (G.state === 'shop') { G.ui.shopKey(e.code); return; }
       // Escape only pauses: it also releases the pointer lock, which pauses too, and a toggle would cancel out
       if (G.state === 'play' && e.code === 'Escape') { G.paused = true; return; }
-      if (G.state === 'play' && e.code === 'KeyP') { G.paused = !G.paused; return; }
+      if (G.state === 'play' && e.code === 'KeyP') { if (G.paused) G.paused = false; else pause(); return; }
       if (G.state === 'over' && e.code === 'Escape') { setState('menu'); return; }
       if (G.state === 'menu' && e.code === 'KeyS') { setState('shop'); G.sfx('menu'); return; }
       if (['Space', 'Enter', 'ArrowUp'].includes(e.code) || (G.state !== 'play' && G.state !== 'menu')) onAction(-1, -1);
