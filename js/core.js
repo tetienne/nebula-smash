@@ -440,7 +440,14 @@
   // Mouse/touchpad: follows the cursor until the first click in play, then pointer lock = relative movement
   // (cursor can't leave the window, sensitivity tunable). Touch/pen: relative drag from anywhere on screen
   // (no jump to the finger, finger never hides the paddle), and in play a short tap launches.
-  let drag = null;
+  let drag = null, wake = null;
+  // iPad in a Safari tab: go fullscreen and keep the screen awake. Needs a pointerup (iOS user activation).
+  function immersive() {
+    if (navigator.wakeLock && !wake) navigator.wakeLock.request('screen').then(l => { wake = l; l.onrelease = () => { wake = null; }; }).catch(() => {});
+    const d = document.documentElement, fs = d.requestFullscreen || d.webkitRequestFullscreen;
+    if (!fs || document.fullscreenElement || document.webkitFullscreenElement || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
+    try { const r = fs.call(d); if (r && r.catch) r.catch(() => {}); } catch (e) { /* refused: stay windowed */ }
+  }
   function locked() { return !!G.canvas && document.pointerLockElement === G.canvas; }
   function requestLock() {
     if (!G.canvas.requestPointerLock || locked()) return;
@@ -483,10 +490,12 @@
       if (!e.isPrimary || !drag) return;
       const tap = drag.moved < 15 && performance.now() - drag.t < 350;
       drag = null;
-      G.audio.unlock();  // iOS Safari only unlocks audio on touchend/click, not pointerdown
+      G.audio.unlock();
+      immersive();  // iOS Safari only unlocks audio on touchend/click, not pointerdown
       if (tap && G.state === 'play') onAction(-1, -1);
     });
     window.addEventListener('pointercancel', () => { drag = null; });
+    window.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('keydown', e => {
       G.keys[e.code] = true;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -507,7 +516,8 @@
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
+    const box = document.getElementById('wrap') || document.body;  // area inside the iPad safe insets
+    const scale = Math.min(box.clientWidth / W, box.clientHeight / H);
     G.canvas.style.width = Math.floor(W * scale) + 'px';
     G.canvas.style.height = Math.floor(H * scale) + 'px';
     G.canvas.width = Math.floor(W * scale * dpr);
@@ -532,6 +542,8 @@
     resetPaddle();
     resize();
     window.addEventListener('resize', resize);
+    document.addEventListener('fullscreenchange', resize);
+    document.addEventListener('webkitfullscreenchange', resize);
     bindInput();
     G.audio.setMuted(G.save.muted);
     if (G.init) G.init.forEach(f => f());

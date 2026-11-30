@@ -235,6 +235,8 @@
       if (!ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
+        // iOS: play even when the silent switch is on
+        if (navigator.audioSession) try { navigator.audioSession.type = 'playback'; } catch (e) { /* older iOS */ }
         ctx = G.audio.ctx = new AC();
         master = ctx.createGain();
         const comp = ctx.createDynamicsCompressor();
@@ -252,7 +254,8 @@
         applyMute(); applyMode();
         timer = setInterval(schedule, 25);
       }
-      if (ctx.state === 'suspended') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+      // iOS also reports 'interrupted' after backgrounding
+      if (ctx.state !== 'running') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); }
     } catch (e) { /* no audio available: stay silent */ }
   };
 
