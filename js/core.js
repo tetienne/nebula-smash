@@ -4,8 +4,8 @@
 
   const W = 960, H = 720, TOP = 48;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  // control feel knobs (logical px). TOUCH_SENS: paddle px per finger px while dragging.
-  const TOUCH_SENS = 1.0, PADDLE_MAX_SPEED = 1300, KEY_SPEED = 750;
+  // control feel knobs (logical px). TOUCH_SENS / MOUSE_SENS: paddle px per finger / mouse px moved.
+  const TOUCH_SENS = 1.0, MOUSE_SENS = 1.0, PADDLE_MAX_SPEED = 1300, KEY_SPEED = 750;
 
   const G = window.G = {
     W, H, TOP, clamp,
@@ -177,7 +177,10 @@
   };
 
   // ---------- state machine ----------
-  function setState(s) { G.state = s; G.stateT = 0; }
+  function setState(s) {
+    G.state = s; G.stateT = 0;
+    if (s !== 'play' && s !== 'clear' && locked()) document.exitPointerLock();  // menus need the free cursor
+  }
   G.setState = setState;
 
   G.startGame = function (level) {
@@ -414,12 +417,24 @@
     else if (G.state === 'play') { if (G.paused) G.paused = false; else if (G.intro <= 0) G.launch(); }
   }
 
-  // Mouse: paddle follows the cursor. Touch/pen: relative drag from anywhere on screen (no jump to the finger,
-  // finger never hides the paddle), and in play a short tap launches instead of the touch itself.
+  // Mouse/touchpad: follows the cursor until the first click in play, then pointer lock = relative movement
+  // (cursor can't leave the window, sensitivity tunable). Touch/pen: relative drag from anywhere on screen
+  // (no jump to the finger, finger never hides the paddle), and in play a short tap launches.
   let drag = null;
+  function locked() { return !!G.canvas && document.pointerLockElement === G.canvas; }
+  function requestLock() {
+    if (!G.canvas.requestPointerLock || locked()) return;
+    try { const r = G.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* unsupported: stay absolute */ }
+  }
   function bindInput() {
+    document.addEventListener('pointerlockchange', () => { if (!locked() && G.state === 'play') G.paused = true; });
     window.addEventListener('pointermove', e => {
       if (!e.isPrimary) return;
+      if (e.pointerType === 'mouse' && locked()) {
+        const base = G.target === null ? G.paddle.x : G.target;
+        G.target = clamp(base + e.movementX * MOUSE_SENS * W / G.canvas.getBoundingClientRect().width, 0, W);
+        return;
+      }
       const p = toCanvas(e);
       if (e.pointerType === 'mouse') { G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.active = true; G.target = p.x; return; }
       if (!drag) return;
@@ -432,8 +447,10 @@
       e.preventDefault();
       const p = toCanvas(e);
       if (e.pointerType === 'mouse') {
-        G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.active = true; G.target = p.x;
+        // while locked, clientX is frozen where the lock started: don't let it move the paddle
+        if (!locked()) { G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.active = true; G.target = p.x; }
         onAction(p.x, p.y);
+        if (G.state === 'play') requestLock();
         return;
       }
       G.mouse.active = false;
@@ -456,7 +473,9 @@
       G.audio.unlock();
       if (e.code === 'KeyM') { G.save.muted = !G.save.muted; G.audio.setMuted(G.save.muted); G.persist(); return; }
       if (G.state === 'shop') { G.ui.shopKey(e.code); return; }
-      if (G.state === 'play' && (e.code === 'Escape' || e.code === 'KeyP')) { G.paused = !G.paused; return; }
+      // Escape only pauses: it also releases the pointer lock, which pauses too, and a toggle would cancel out
+      if (G.state === 'play' && e.code === 'Escape') { G.paused = true; return; }
+      if (G.state === 'play' && e.code === 'KeyP') { G.paused = !G.paused; return; }
       if (G.state === 'over' && e.code === 'Escape') { setState('menu'); return; }
       if (G.state === 'menu' && e.code === 'KeyS') { setState('shop'); G.sfx('menu'); return; }
       if (['Space', 'Enter', 'ArrowUp'].includes(e.code) || (G.state !== 'play' && G.state !== 'menu')) onAction(-1, -1);

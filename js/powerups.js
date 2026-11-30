@@ -37,6 +37,58 @@
     ctx.closePath();
   }
 
+  // Vector icon per power-up, drawn in a -10..10 box centred on (cx, cy) scaled to half-size `s`.
+  function drawIcon(ctx, id, cx, cy, s, color) {
+    ctx.save();
+    ctx.translate(cx, cy); ctx.scale(s / 10, s / 10);
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const line = (...pts) => { ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]); ctx.stroke(); };
+    const dot = (x, y, r) => { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); };
+    switch (id) {
+      case 'multi': dot(0, -5.5, 3.6); dot(-6, 4.5, 3.6); dot(6, 4.5, 3.6); break;
+      case 'large':
+        ctx.fillRect(-5, -2, 10, 4);
+        line(-6, 0, -10, 0); line(-7.5, -3, -10.5, 0, -7.5, 3);
+        line(6, 0, 10, 0); line(7.5, -3, 10.5, 0, 7.5, 3); break;
+      case 'mini':
+        ctx.fillRect(-2.5, -2, 5, 4);
+        line(-10, 0, -5, 0); line(-8, -3, -5, 0, -8, 3);
+        line(10, 0, 5, 0); line(8, -3, 5, 0, 8, 3); break;
+      case 'laser':
+        ctx.fillRect(-9, 6, 18, 3);
+        line(-5, 5, -5, -6); line(5, 5, 5, -6);
+        dot(-5, -8, 2); dot(5, -8, 2); break;
+      case 'fire':
+        ctx.beginPath();
+        ctx.moveTo(0, -10); ctx.bezierCurveTo(4, -4, 8, -1, 7, 4); ctx.bezierCurveTo(6, 8, 3, 10, 0, 10);
+        ctx.bezierCurveTo(-3, 10, -6, 8, -7, 4); ctx.bezierCurveTo(-7, 0, -3, -2, -2, -6); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fff6d0';
+        ctx.beginPath(); ctx.moveTo(0, -1); ctx.bezierCurveTo(3, 2, 4, 5, 2.5, 7.5); ctx.lineTo(-2.5, 7.5); ctx.bezierCurveTo(-4, 5, -2, 3, 0, -1); ctx.fill(); break;
+      case 'shield':
+        ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(8, -7); ctx.lineTo(8, 0); ctx.quadraticCurveTo(8, 7, 0, 10);
+        ctx.quadraticCurveTo(-8, 7, -8, 0); ctx.lineTo(-8, -7); ctx.closePath(); ctx.stroke();
+        ctx.globalAlpha = 0.45; ctx.fill(); ctx.globalAlpha = 1;
+        line(0, -6, 0, 6); break;
+      case 'magnet':
+        ctx.lineWidth = 4.5; ctx.lineCap = 'butt';
+        ctx.beginPath(); ctx.moveTo(-6, -9); ctx.lineTo(-6, 0); ctx.arc(0, 0, 6, Math.PI, 0, true); ctx.lineTo(6, -9); ctx.stroke();
+        ctx.strokeStyle = '#ffffff'; line(-6, -10, -6, -6.5); line(6, -10, 6, -6.5); break;
+      case 'slow':
+        line(-7, -9, 7, -9); line(-7, 9, 7, 9);
+        line(-6, -9, 6, 9); line(6, -9, -6, 9);
+        ctx.beginPath(); ctx.moveTo(-3, 7.5); ctx.lineTo(3, 7.5); ctx.lineTo(0, 3); ctx.closePath(); ctx.fill(); break;
+      case 'life':
+        ctx.beginPath(); ctx.moveTo(0, 9);
+        ctx.bezierCurveTo(-12, 1, -9, -10, 0, -4); ctx.bezierCurveTo(9, -10, 12, 1, 0, 9); ctx.fill(); break;
+      case 'treasure':
+        ctx.beginPath(); ctx.moveTo(-9, -3); ctx.lineTo(-5, -8); ctx.lineTo(5, -8); ctx.lineTo(9, -3); ctx.lineTo(0, 9); ctx.closePath();
+        ctx.globalAlpha = 0.5; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 1.6; ctx.stroke();
+        line(-9, -3, 9, -3); line(-3, -3, 0, 9, 3, -3); line(-5, -8, -3, -3, 0, -8, 3, -3, 5, -8); break;
+    }
+    ctx.restore();
+  }
+
   // built at boot, after core has waited for the Orbitron font
   G.init.push(() => { for (const id in TYPES) {
     const T = TYPES[id];
@@ -48,9 +100,7 @@
       ctx.shadowBlur = 0;
       pill(ctx, 15, 13, CW - 15, CH - 13);
       ctx.fillStyle = T.color; ctx.globalAlpha = 0.22; ctx.fill(); ctx.globalAlpha = 1;
-      ctx.font = '900 15px Orbitron, sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = T.color; ctx.fillText(T.icon, CW / 2, CH / 2 + 1);
+      drawIcon(ctx, id, CW / 2, CH / 2, 9.5, T.color);
     });
   } });
 
@@ -195,7 +245,7 @@
   }
 
   G.powerups = {
-    active, maybeDrop, timed,
+    active, maybeDrop, timed, drawIcon,
     update: updatePowerups, draw: drawPowerups, reset: resetPowerups,
   };
 

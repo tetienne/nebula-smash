@@ -708,7 +708,8 @@
         const p = act[k];
         if (!p || !(p.t > 0) || i >= 4) continue;
         const x = 414 + i * 68, col = p.color || C.cyan, f = clamp(p.t / (p.dur || p.t), 0, 1);
-        txt(ctx, fit(ctx, String(p.label || k).toUpperCase(), 9, 62), x, 15, 9, col, 'left', 700, 1);
+        if (G.powerups.drawIcon) G.powerups.drawIcon(ctx, k, x + 29, 14, 7, col);
+        else txt(ctx, fit(ctx, String(p.label || k).toUpperCase(), 9, 62), x, 15, 9, col, 'left', 700, 1);
         ctx.fillStyle = 'rgba(127,143,192,.2)'; ctx.fillRect(x, 26, 58, 5);
         ctx.fillStyle = col; ctx.globalAlpha = 0.25; ctx.fillRect(x - 1, 25, 58 * f + 2, 7);
         ctx.globalAlpha = f < 0.25 ? 0.6 + 0.4 * (f / 0.25) : 1; ctx.fillRect(x, 26, 58 * f, 5);
