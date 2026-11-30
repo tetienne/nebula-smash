@@ -156,6 +156,8 @@
     capsules.push({ id: pick, x, y, ph: Math.random() * TAU });
   }
 
+  function spawn(id, x, y) { capsules.push({ id, x, y, ph: Math.random() * TAU }); }
+
   function syncEffects(dt) {
     const p = G.paddle;
     if (p) {
@@ -245,7 +247,7 @@
   }
 
   G.powerups = {
-    active, maybeDrop, timed, drawIcon,
+    active, maybeDrop, spawn, timed, drawIcon,
     update: updatePowerups, draw: drawPowerups, reset: resetPowerups,
   };
 

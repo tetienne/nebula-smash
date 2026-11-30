@@ -5,7 +5,9 @@
   const W = 960, H = 720, TOP = 48;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   // control feel knobs (logical px). TOUCH_SENS / MOUSE_SENS: paddle px per finger / mouse px moved.
-  const TOUCH_SENS = 1.0, MOUSE_SENS = 1.0, PADDLE_MAX_SPEED = 1300, KEY_SPEED = 750;
+  // RELATIVE_MAX_SPEED caps finger/touchpad moves; HELP_AFTER: seconds without a hit before a helper capsule.
+  const TOUCH_SENS = 1.0, MOUSE_SENS = 0.6, RELATIVE_MAX_SPEED = 1000, PADDLE_MAX_SPEED = 1300, KEY_SPEED = 750;
+  const HELP_AFTER = 12;
 
   const G = window.G = {
     W, H, TOP, clamp,
@@ -22,7 +24,9 @@
     intro: 0,             // seconds left of the bricks fly-in animation
     launchTimer: 0,
     mouse: { x: W / 2, y: H / 2, active: false },  // UI pointer (crosshair, hover); mouse only
-    target: null,         // x the paddle glides toward (mouse or touch drag); null = hold position
+    target: null,         // x the paddle glides toward (free mouse cursor); null = hold position
+    nudge: 0,             // relative move (touch drag, locked mouse/touchpad) accumulated since last frame
+    sinceHit: 0,          // seconds since a ball last damaged a brick or the boss
     keys: {},
     save: { best: 0, bestLevel: 1, coins: 0, skill: 0.3, owned: ['default'], paddleSkin: 'default', ballSkin: 'default', muted: false },
 
@@ -91,7 +95,7 @@
   function resetPaddle() {
     const w = G.paddleBaseW();
     G.paddle = { x: W / 2, y: H - 50, w, baseW: w, h: 16, vx: 0, magnet: false, laser: false, stun: 0 };
-    G.target = null;
+    G.target = null; G.nudge = 0;
   }
 
   function serveBall() {
@@ -136,7 +140,7 @@
   G.damageBrick = function (b, dmg, force) {
     if (!b.alive) return;
     if (b.type === 'steel' && !force) { b.flash = 0.15; G.sfx('steel'); return; }
-    b.hp -= dmg; b.flash = 0.15;
+    b.hp -= dmg; b.flash = 0.15; G.sinceHit = 0;
     if (b.hp > 0) { G.sfx('brick'); return; }
     b.alive = false;
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -162,7 +166,7 @@
   G.hitBoss = function (dmg) {
     const boss = G.boss;
     if (!boss || boss.dead) return;
-    boss.hp -= dmg; boss.flash = 0.12;
+    boss.hp -= dmg; boss.flash = 0.12; G.sinceHit = 0;
     if (boss.onHit) boss.onHit(dmg);
     G.addScore(25 * dmg);
     G.sfx('bossHit'); G.fx.shake(3);
@@ -190,7 +194,7 @@
   };
 
   function loadLevel() {
-    G.combo = 0; G.timeScale = 1; G.shield = 0; G.lostLifeThisLevel = false;
+    G.combo = 0; G.timeScale = 1; G.shield = 0; G.lostLifeThisLevel = false; G.sinceHit = 0;
     resetPaddle();
     const data = G.levels.build(G.level, G.save.skill);
     G.bricks = data.bricks.map(b => Object.assign({ alive: true, maxHp: b.hp, flash: 0 }, b));
@@ -247,6 +251,7 @@
     G.bg.update(dt);
     G.fx.update(dt);
     if (G.state === 'play' && !G.paused) updatePlay(dt);
+    G.nudge = 0;  // consumed (or ignored while paused / in menus)
     if (G.state === 'clear' && G.stateT > 2.6) {
       G.level++; loadLevel(); setState('play');
     }
@@ -263,6 +268,11 @@
       const left = G.keys.ArrowLeft || G.keys.KeyA || G.keys.KeyQ;
       const right = G.keys.ArrowRight || G.keys.KeyD;
       if (left || right) { G.target = null; p.x += (right ? 1 : -1) * KEY_SPEED * dt; }
+      else if (G.nudge) {
+        // excess beyond the cap is dropped, not queued: a queue is what made the paddle drift on after the finger stopped
+        const max = RELATIVE_MAX_SPEED * dt;
+        p.x += clamp(G.nudge, -max, max);
+      }
       else if (G.target !== null) {
         G.target = clamp(G.target, p.w / 2, W - p.w / 2);
         const max = PADDLE_MAX_SPEED * dt;
@@ -284,6 +294,16 @@
     let stuck = false;
     for (const b of G.balls) if (b.stuck) { stuck = true; b.x = p.x + b.offset; b.y = p.y - b.r - 1; }
     if (stuck && G.intro <= 0) { G.launchTimer -= dt; if (G.launchTimer <= 0) G.launch(); }
+
+    // stuck hunting the last bricks: drop a helper right above the paddle, alternating laser / multi-ball
+    if (!stuck && G.intro <= 0 && (G.sinceHit += dt) > HELP_AFTER && G.powerups.spawn) {
+      G.sinceHit = 0;
+      G.helpN = (G.helpN || 0) + 1;
+      const x = clamp(p.x, 60, W - 60);
+      G.powerups.spawn(G.helpN % 2 ? 'laser' : 'multi', x, p.y - 260);
+      G.fx.text(x, p.y - 290, 'RENFORT !', '#4fffa0', 24);
+      G.sfx('event');
+    }
 
     for (const b of G.balls) if (!b.stuck) moveBall(b, dt * G.timeScale);
     for (const b of G.balls) { b.trail.push(b.x, b.y); if (b.trail.length > 24) b.trail.splice(0, 2); }
@@ -431,14 +451,15 @@
     window.addEventListener('pointermove', e => {
       if (!e.isPrimary) return;
       if (e.pointerType === 'mouse' && locked()) {
-        const base = G.target === null ? G.paddle.x : G.target;
-        G.target = clamp(base + e.movementX * MOUSE_SENS * W / G.canvas.getBoundingClientRect().width, 0, W);
+        G.target = null;
+        G.nudge += e.movementX * MOUSE_SENS * W / G.canvas.getBoundingClientRect().width;
         return;
       }
       const p = toCanvas(e);
       if (e.pointerType === 'mouse') { G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.active = true; G.target = p.x; return; }
       if (!drag) return;
-      G.target = clamp(G.target + (p.x - drag.lastX) * TOUCH_SENS, 0, W);
+      G.target = null;
+      G.nudge += (p.x - drag.lastX) * TOUCH_SENS;
       drag.lastX = p.x;
       drag.moved = Math.max(drag.moved, Math.abs(p.x - drag.x0), Math.abs(p.y - drag.y0));
     });
@@ -455,7 +476,7 @@
       }
       G.mouse.active = false;
       drag = { x0: p.x, y0: p.y, lastX: p.x, t: performance.now(), moved: 0 };
-      G.target = G.paddle.x;
+      G.target = null;
       if (G.state !== 'play') onAction(p.x, p.y);
     });
     window.addEventListener('pointerup', e => {
