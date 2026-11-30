@@ -330,7 +330,7 @@
 
   // ---------- audio context ----------
   function applyMute() {
-    if (ctx) master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.02);
+    if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.6, ctx.currentTime, 0.02);  // overall volume
   }
 
   G.audio.setMuted = function (b) { muted = !!b; applyMute(); };

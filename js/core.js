@@ -5,7 +5,7 @@
   const W = 960, H = 720, TOP = 48;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   // control feel knobs (logical px). TOUCH_SENS / MOUSE_SENS: paddle px per finger / mouse px moved.
-  // RELATIVE_MAX_SPEED caps finger/touchpad moves; HELP_AFTER: seconds without a hit before a helper capsule.
+  // RELATIVE_MAX_SPEED caps locked mouse/touchpad moves (macOS acceleration), never the finger; HELP_AFTER: seconds without a hit before a helper capsule.
   const TOUCH_SENS = 1.0, MOUSE_SENS = 0.6, RELATIVE_MAX_SPEED = 1000, PADDLE_MAX_SPEED = 1300, KEY_SPEED = 750;
   const HELP_AFTER = 6;
   const INTRO = 1.9, FLY = 0.75;  // level assembly: total seconds, seconds per brick flight
@@ -27,7 +27,8 @@
     launchTimer: 0,
     mouse: { x: W / 2, y: H / 2, active: false },  // UI pointer (crosshair, hover); mouse only
     target: null,         // x the paddle glides toward (free mouse cursor); null = hold position
-    nudge: 0,             // relative move (touch drag, locked mouse/touchpad) accumulated since last frame
+    nudge: 0,             // finger drag accumulated since last frame, applied 1:1
+    mouseNudge: 0,        // locked mouse/touchpad move since last frame, speed-capped
     sinceHit: 0,          // seconds since a ball last damaged a brick or the boss
     keys: {},
     save: { best: 0, bestLevel: 1, coins: 0, skill: 0.3, owned: ['default'], paddleSkin: 'default', ballSkin: 'default', muted: false },
@@ -97,7 +98,7 @@
   function resetPaddle() {
     const w = G.paddleBaseW();
     G.paddle = { x: W / 2, y: H - 50, w, baseW: w, h: 16, vx: 0, magnet: false, laser: false, stun: 0 };
-    G.target = null; G.nudge = 0;
+    G.target = null; G.nudge = 0; G.mouseNudge = 0;
   }
 
   function serveBall() {
@@ -259,7 +260,7 @@
     G.bg.update(dt);
     G.fx.update(dt);
     if (G.state === 'play' && !G.paused) updatePlay(dt);
-    G.nudge = 0;  // consumed (or ignored while paused / in menus)
+    G.nudge = G.mouseNudge = 0;  // consumed (or ignored while paused / in menus)
     if (G.state === 'clear' && G.stateT > 2.6) {
       G.level++; loadLevel(); setState('play');
     }
@@ -283,10 +284,10 @@
       const left = G.keys.ArrowLeft || G.keys.KeyA || G.keys.KeyQ;
       const right = G.keys.ArrowRight || G.keys.KeyD;
       if (left || right) { G.target = null; p.x += (right ? 1 : -1) * KEY_SPEED * dt; }
-      else if (G.nudge) {
-        // excess beyond the cap is dropped, not queued: a queue is what made the paddle drift on after the finger stopped
+      else if (G.nudge || G.mouseNudge) {
+        // touchpad excess beyond the cap is dropped, not queued (a queue made the paddle drift on); the finger stays glued 1:1
         const max = RELATIVE_MAX_SPEED * dt;
-        p.x += clamp(G.nudge, -max, max);
+        p.x += G.nudge + clamp(G.mouseNudge, -max, max);
       }
       else if (G.target !== null) {
         G.target = clamp(G.target, p.w / 2, W - p.w / 2);
@@ -493,23 +494,22 @@
   }
   function bindInput() {
     document.addEventListener('pointerlockchange', () => { if (!locked() && G.state === 'play') G.paused = true; });
+    // touch follows one finger by pointerId, the latest one down: a resting palm or second hand can't freeze the paddle
     window.addEventListener('pointermove', e => {
-      if (!e.isPrimary) return;
       if (e.pointerType === 'mouse' && locked()) {
         G.target = null;
-        G.nudge += e.movementX * MOUSE_SENS * W / G.canvas.getBoundingClientRect().width;
+        G.mouseNudge += e.movementX * MOUSE_SENS * W / G.canvas.getBoundingClientRect().width;
         return;
       }
       const p = toCanvas(e);
       if (e.pointerType === 'mouse') { G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.active = true; G.target = p.x; return; }
-      if (!drag) return;
+      if (!drag || e.pointerId !== drag.id) return;
       G.target = null;
       G.nudge += (p.x - drag.lastX) * TOUCH_SENS;
       drag.lastX = p.x;
       drag.moved = Math.max(drag.moved, Math.abs(p.x - drag.x0), Math.abs(p.y - drag.y0));
     });
     window.addEventListener('pointerdown', e => {
-      if (!e.isPrimary) return;
       e.preventDefault();
       const p = toCanvas(e);
       if (e.pointerType === 'mouse') {
@@ -520,19 +520,19 @@
         return;
       }
       G.mouse.active = false;
-      drag = { x0: p.x, y0: p.y, lastX: p.x, t: performance.now(), moved: 0 };
+      drag = { id: e.pointerId, x0: p.x, y0: p.y, lastX: p.x, t: performance.now(), moved: 0 };
       G.target = null;
-      if (G.state !== 'play') onAction(p.x, p.y);
+      if (G.state !== 'play' && e.isPrimary) onAction(p.x, p.y);  // a two-finger tap must not select-then-buy in the hangar
     });
     window.addEventListener('pointerup', e => {
-      if (!e.isPrimary || !drag) return;
+      if (!drag || e.pointerId !== drag.id) return;
       const tap = drag.moved < 15 && performance.now() - drag.t < 350;
       drag = null;
       G.audio.unlock();
       immersive();  // iOS Safari only unlocks audio on touchend/click, not pointerdown
       if (tap && G.state === 'play') onAction(-1, -1);
     });
-    window.addEventListener('pointercancel', () => { drag = null; });
+    window.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) drag = null; });
     window.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('keydown', e => {
       G.keys[e.code] = true;
@@ -550,6 +550,14 @@
     });
     window.addEventListener('keyup', e => { G.keys[e.code] = false; });
     document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') G.paused = true; });
+  }
+
+  // iOS home-screen apps can settle their viewport after load or rotation without a resize event: re-check each frame
+  let fitW = 0, fitH = 0;
+  function fit() {
+    if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+    const box = document.getElementById('wrap') || document.body;
+    if (box.clientWidth !== fitW || box.clientHeight !== fitH) { fitW = box.clientWidth; fitH = box.clientHeight; resize(); }
   }
 
   function resize() {
@@ -587,11 +595,13 @@
     if (G.init) G.init.forEach(f => f());
     let last = performance.now();
     function frame(now) {
+      requestAnimationFrame(frame);
+      if (now - last < 1000 / 90) return;  // 120 Hz iPads: steady 60 fps, same game speed, half the work
       const dt = Math.min((now - last) / 1000, 1 / 30);
       last = now;
+      fit();
       update(dt);
       G.ctx.save(); draw(); G.ctx.restore();
-      requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
   }
