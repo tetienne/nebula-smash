@@ -190,13 +190,19 @@
   }
   G.setState = setState;
 
-  G.startGame = function (level) {
-    G.level = level || 1; G.score = 0; G.lives = 3; G.runCoins = 0;
+  G.startGame = function (level, score, lives) {
+    G.level = level || 1; G.score = score || 0; G.lives = lives || 3; G.runCoins = 0;
     loadLevel();
     setState('play');
   };
 
+  // the run resumes at the start of the current level, so quitting or closing the app never loses progress;
+  // saves from before this existed fall back to the furthest sector reached
+  G.savedRun = () => G.save.run || { level: G.save.bestLevel || 1, score: 0, lives: 3 };
+  G.continueGame = () => { const r = G.savedRun(); G.startGame(r.level, r.score, r.lives); };
+
   function loadLevel() {
+    G.save.run = { level: G.level, score: G.score, lives: G.lives }; G.persist();
     G.combo = 0; G.timeScale = 1; G.shield = 0; G.lostLifeThisLevel = false; G.sinceHit = 0;
     resetPaddle();
     const data = G.levels.build(G.level, G.save.skill);
@@ -229,6 +235,7 @@
     if (G.lives <= 0) {
       G.save.best = Math.max(G.save.best, G.score);
       G.save.bestLevel = Math.max(G.save.bestLevel, G.level);
+      G.save.run = { level: G.level, score: 0, lives: 3 };  // same as the game-over retry
       G.persist();
       G.music.setMode('menu');
       G.sfx('gameOver');
@@ -470,7 +477,7 @@
 
   function onAction(x, y) {
     G.audio.unlock();
-    if (G.state === 'menu') { if (!G.ui.menuClick(x, y)) G.startGame(1); }
+    if (G.state === 'menu') { if (!G.ui.menuClick(x, y)) G.continueGame(); }
     else if (G.state === 'shop') G.ui.shopClick(x, y);
     else if (G.state === 'over') { if (G.stateT > 1) G.startGame(G.level); }  // retry the same level, never replay cleared ones
     else if (G.state === 'play') {
@@ -558,6 +565,7 @@
       if (G.state === 'play' && e.code === 'KeyP') { if (G.paused) G.paused = false; else pause(); return; }
       if (G.state === 'over' && e.code === 'Escape') { setState('menu'); return; }
       if (G.state === 'menu' && e.code === 'KeyS') { setState('shop'); G.sfx('menu'); return; }
+      if (G.state === 'menu' && e.code === 'KeyN') { G.audio.unlock(); G.startGame(1); return; }
       if (['Space', 'Enter', 'ArrowUp'].includes(e.code) || (G.state !== 'play' && G.state !== 'menu')) onAction(-1, -1);
     });
     window.addEventListener('keyup', e => { G.keys[e.code] = false; });

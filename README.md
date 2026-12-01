@@ -28,6 +28,8 @@ No framework, no build step, no dependency: the folder you see is the game.
 | Keyboard | arrows or A/D | Space |
 
 The pause button (top right, or P) opens a pause screen with Resume and Main menu.
+Leaving (or closing the app) keeps the run: from the menu, a tap continues at the start of the current level,
+with the score and lives it started with. New game (top left of the menu, or N) restarts from 1-1.
 M mutes, S opens the hangar from the menu, Escape releases the mouse.
 
 ## Install on an iPad

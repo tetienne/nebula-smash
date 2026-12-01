@@ -442,6 +442,9 @@
   }
 
   const BTN = { x: W / 2 - 120, y: 588, w: 240, h: 54 };
+  // top-left corner, away from the "tap anywhere to continue" area, so a stray tap never wipes the run
+  const NEW_BTN = { x: 24, y: 16, w: 230, h: 40 };
+  const canContinue = () => G.savedRun().level > 1;
 
   function drawMenu(ctx) {
     const t = G.t;
@@ -463,9 +466,17 @@
     // PRESS START: smooth 0.5 Hz fade
     const pa = 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(t * Math.PI));
     ctx.globalAlpha = pa;
-    txt(ctx, 'PRESS START', W / 2, 340, 28, '#ffffff', 'center', 700, 5);
-    ctx.fillStyle = C.cyan; ctx.fillRect(W / 2 - 220, 340, 60, 1); ctx.fillRect(W / 2 + 160, 340, 60, 1);
+    const cont = canContinue();
+    txt(ctx, cont ? 'CONTINUER' : 'PRESS START', W / 2, 330, 28, '#ffffff', 'center', 700, 5);
+    ctx.fillStyle = C.cyan; ctx.fillRect(W / 2 - 220, 330, 60, 1); ctx.fillRect(W / 2 + 160, 330, 60, 1);
     ctx.globalAlpha = 1;
+    if (cont) {
+      txt(ctx, 'SECTEUR ' + sec(G.savedRun().level), W / 2, 366, 16, C.green, 'center', 700, 3);
+      const nh = G.mouse.active && inRect(G.mouse.x, G.mouse.y, NEW_BTN);
+      cutRect(ctx, NEW_BTN.x, NEW_BTN.y, NEW_BTN.w, NEW_BTN.h, 10);
+      ctx.fillStyle = nh ? 'rgba(255,80,120,.3)' : 'rgba(255,80,120,.1)'; ctx.fill(); neon(ctx, C.red, 1, 0.7);
+      txt(ctx, 'NOUVELLE PARTIE', NEW_BTN.x + NEW_BTN.w / 2, NEW_BTN.y + NEW_BTN.h / 2 + 1, 14, '#fff', 'center', 700, 2);
+    }
 
     const stats = [['RECORD', fmt(G.save.best), C.cyan], ['SECTEUR MAX', sec(G.save.bestLevel || 1), C.green], ['CRISTAUX', '◆ ' + fmt(G.save.coins), C.gold]];
     stats.forEach((s, i) => {
@@ -490,6 +501,7 @@
   }
 
   function menuClick(x, y) {
+    if (canContinue() && inRect(x, y, NEW_BTN)) { G.startGame(1); return true; }
     if (!inRect(x, y, BTN)) return false;
     G.setState('shop'); G.sfx('select');
     return true;
