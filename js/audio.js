@@ -364,5 +364,14 @@
     } catch (e) { /* no audio available: stay silent */ }
   };
 
+  // the 'playback' session above lets iOS keep playing in the background: silence the game when it is hidden
+  document.addEventListener('visibilitychange', () => {
+    if (!ctx) return;
+    try {
+      const p = document.hidden ? ctx.suspend() : ctx.resume();  // if iOS refuses the resume, the next tap's unlock() retries
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) { /* audio must never break the game */ }
+  });
+
   G.audio.ctx = null;
 })();
