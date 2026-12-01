@@ -95,9 +95,11 @@
       return 0.17;
     },
     // deflector shield on the paddle
-    paddle: t => {
-      tone(sfxBus, 'sine', 230, 90, t, 0.12, 0.5);
-      tone(sfxBus, 'sawtooth', 760, 360, t, 0.08, 0.09, 0.003, 2600);
+    // rel: -1..1 across the paddle, edges a touch higher
+    paddle: (t, rel) => {
+      const k = 1 + 0.15 * Math.abs(rel || 0);
+      tone(sfxBus, 'sine', 230 * k, 90 * k, t, 0.12, 0.5);
+      tone(sfxBus, 'sawtooth', 760 * k, 360 * k, t, 0.08, 0.09, 0.003, 2600);
       noise(sfxBus, 'bandpass', 1400, 500, t, 0.06, 0.12, 0, 2);
       return 0.13;
     },
@@ -263,6 +265,15 @@
   const snare = (d, t, v) => { noise(d, 'bandpass', 1700, 0, t, 0.18, v); tone(d, 'triangle', 200, 130, t, 0.08, v * 0.5); };
   const timp = (d, t, v, m) => { tone(d, 'sine', hz(m) * 1.04, hz(m), t, 0.9, v); noise(d, 'lowpass', 500, 80, t, 0.25, v * 0.35); };
 
+  let intensity = 0, shown = 0;  // combo-driven target / smoothed value
+
+  // combo layers on the sequencer grid, faded in over 0.15 of intensity so they never pop
+  function layers(st, tones, t, sd, d) {
+    const L = lo => Math.min(1, Math.max(0, (shown - lo) / 0.15));
+    if (L(0.35) > 0) noise(d, 'highpass', 7000, 0, t, 0.04, (st % 4 === 2 ? 0.1 : 0.05) * L(0.35), 0, 0);
+    if (L(0.75) > 0) tone(d, 'triangle', hz(tones[[0, 1, 2, 3, 2, 1, 3, 2][st % 8]] + 24), 0, t, sd * 1.6, 0.08 * L(0.75), 0.004);
+  }
+
   function playStep(name, s, t, sd, d) {
     const song = SONGS[name];
     const bar = Math.floor(s / 16), st = s % 16;
@@ -270,6 +281,7 @@
     const tones = [q[0], q[1], q[2], 12].map(i => root + i);
     let bm = root; while (bm >= 44) bm -= 12;
     const fill = bar % 8 === 7 && st >= 12;
+    if (name !== 'menu') layers(st, tones, t, sd, d);
 
     if (name === 'play') {
       // war drums: DUM . . . . . DUM . DUM, snare on 2 and 4, tom roll into each phrase
@@ -304,11 +316,13 @@
     }
   }
 
-  let step = 0, nextT = 0, scheduledMode = 'off';
+  let step = 0, nextT = 0, scheduledMode = 'off', lastSched = 0;
   function schedule() {
     if (!ctx || mode === 'off') return;
     const now = ctx.currentTime;
     if (ctx.state !== 'running') { nextT = 0; return; }
+    shown += (intensity - shown) * (1 - Math.exp(-Math.min(now - lastSched, 0.1) / (intensity > shown ? 1 : 3)));
+    lastSched = now;
     if (scheduledMode !== mode || nextT < now - 0.3) { scheduledMode = mode; step = 0; nextT = now + 0.05; }
     const sd = 60 / SONGS[mode].bpm / 4;
     while (nextT < now + 0.1) {
@@ -321,6 +335,8 @@
     if (!ctx) return;
     for (const k in modeGain) modeGain[k].gain.setTargetAtTime(k === mode ? 1 : 0, ctx.currentTime, 0.35);
   }
+
+  G.music.setIntensity = function (v) { intensity = Math.min(1, Math.max(0, v || 0)); };
 
   G.music.setMode = function (m) {
     if (m !== 'menu' && m !== 'play' && m !== 'boss') m = 'off';

@@ -4,7 +4,7 @@
   const G = window.G;
   const MAX_P = 700, MAX_T = 40;
 
-  let parts = [], texts = [];
+  let parts = [], texts = [], rings = [];
   let shakeAmt = 0;
   let flashColor = '#fff', flashA = 0, lastFlash = -9, clock = 0;
 
@@ -51,6 +51,8 @@
       texts.push({ x: G.clamp(x, 50, G.W - 50), y, str, color: color || '#fff', size: size || 18, t: 0 });
     },
 
+    ring(x, y, color) { if (rings.length < 8) rings.push({ x, y, color, t: 0 }); },
+
     shake(intensity) { shakeAmt = Math.min(30, Math.max(shakeAmt, intensity || 0)); },
 
     getShake() {
@@ -76,6 +78,7 @@
         p.vx *= drag; p.vy = p.vy * drag + (p.debris ? 220 : 60) * dt;
         p.x += p.vx * dt; p.y += p.vy * dt;
       }
+      for (let i = rings.length - 1; i >= 0; i--) if ((rings[i].t += dt) >= 0.5) rings.splice(i, 1);
       for (let i = texts.length - 1; i >= 0; i--) {
         const t = texts[i];
         t.t += dt;
@@ -95,6 +98,16 @@
         }
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
+      }
+
+      if (rings.length) {
+        ctx.globalCompositeOperation = 'lighter';
+        for (const r of rings) {
+          const k = r.t / 0.5;
+          ctx.globalAlpha = (1 - k) * 0.7; ctx.lineWidth = 1 + 5 * (1 - k); ctx.strokeStyle = r.color;
+          ctx.beginPath(); ctx.arc(r.x, r.y, 14 + 90 * (1 - (1 - k) * (1 - k)), 0, 6.2832); ctx.stroke();
+        }
+        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
       }
 
       if (texts.length) {
@@ -124,6 +137,6 @@
       }
     },
 
-    reset() { parts = []; texts = []; shakeAmt = 0; flashA = 0; },
+    reset() { parts = []; texts = []; rings = []; shakeAmt = 0; flashA = 0; },
   };
 })();

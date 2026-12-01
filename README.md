@@ -14,7 +14,13 @@ No framework, no build step, no dependency: the folder you see is the game.
 - Power-ups: multi-ball, wide paddle, laser, fireball, shield, magnet, slow motion, extra life, treasure
 - Random events: meteor shower, black hole, star rain, golden comet, overcharge
 - Adaptive difficulty: easier after a lost life, harder after clean levels; losing a bonus ball costs nothing
-- A helper capsule drops after 12 s without hitting anything, so the last bricks never drag on
+- A helper capsule drops after 6 s without hitting anything, so the last bricks never drag on
+- The last 1 to 3 bricks drift toward an easy spot, with a soft halo
+- Anti ping-pong: after two empty paddle bounces, the rebound bends toward the remaining bricks
+- Bosses show a glowing weak spot on their lower edge: hit it for double damage
+- Game feel: micro-freeze on big impacts, victory slow-motion, squashing paddle with an edge-pitched bounce sound
+- Big combo counter, expanding rings at x10 and x20, a trail that gets longer and hotter with the combo
+- Music that adds hi-hats and a bright arpeggio as the combo builds
 - Hangar with 16 paddle and ball skins bought with crystals
 - Synthesized music and sound effects (Web Audio, no audio files), animated nebula background, no strobe flashes
 - Installable web app: fullscreen, offline, own icon

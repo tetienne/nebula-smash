@@ -30,15 +30,20 @@
     nudge: 0,             // finger drag accumulated since last frame, applied 1:1
     mouseNudge: 0,        // locked mouse/touchpad move since last frame, speed-capped
     sinceHit: 0,          // seconds since a ball last damaged a brick or the boss
+    dryHits: 0,           // paddle bounces since a ball last damaged a brick or the boss
+    hitStop: 0,           // seconds of frozen balls (impact micro-freeze)
+    finale: 0,            // seconds of victory slow-motion left
+    bossCore: null,       // { off, t }: weak spot on the boss's lower edge, x relative to boss.x
+    comboHeat: 0,         // smoothed 0..1 combo level that warms the ball trail
     keys: {},
     save: { best: 0, bestLevel: 1, coins: 0, skill: 0.3, owned: ['default'], paddleSkin: 'default', ballSkin: 'default', muted: false },
 
     // ---------- hooks (overridden by other modules) ----------
     bg: { update() {}, draw(ctx) { ctx.fillStyle = '#05030f'; ctx.fillRect(0, 0, W, H); }, setWarp() {}, setSector() {} },
-    fx: { burst() {}, text() {}, shake() {}, flash() {}, update() {}, draw() {}, reset() {}, getShake() { return [0, 0]; } },
+    fx: { burst() {}, ring() {}, text() {}, shake() {}, flash() {}, update() {}, draw() {}, reset() {}, getShake() { return [0, 0]; } },
     sfx() {},
     audio: { unlock() {}, setMuted() {} },
-    music: { setMode() {} },  // 'menu' | 'play' | 'boss' | 'off'
+    music: { setMode() {}, setIntensity() {} },  // 'menu' | 'play' | 'boss' | 'off'
     levels: {
       build(n) {
         const bricks = [];
@@ -97,7 +102,7 @@
 
   function resetPaddle() {
     const w = G.paddleBaseW();
-    G.paddle = { x: W / 2, y: H - 50, w, baseW: w, h: 16, vx: 0, magnet: false, laser: false, stun: 0 };
+    G.paddle = { x: W / 2, y: H - 50, w, baseW: w, h: 16, vx: 0, magnet: false, laser: false, stun: 0, squash: 0 };
     G.target = null; G.nudge = 0; G.mouseNudge = 0;
   }
 
@@ -143,7 +148,7 @@
   G.damageBrick = function (b, dmg, force) {
     if (!b.alive) return;
     if (b.type === 'steel' && !force) { b.flash = 0.15; G.sfx('steel'); return; }
-    b.hp -= dmg; b.flash = 0.15; G.sinceHit = 0;
+    b.hp -= dmg; b.flash = 0.15; G.sinceHit = 0; G.dryHits = 0;
     if (b.hp > 0) { G.sfx('brick'); G.fx.burst(b.x + b.w / 2, b.y + b.h / 2, b.color || '#0ff', 6, 0.6); return; }
     b.alive = false;
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -151,10 +156,11 @@
     G.addScore(10 * (b.maxHp || 1) * (b.type === 'steel' ? 5 : 1), cx, cy);
     G.fx.burst(cx, cy, b.color || '#0ff', 14);
     G.sfx('brickBreak', G.combo);
+    if (G.combo === 10 || G.combo === 20) G.fx.ring(cx, cy, G.combo === 10 ? '#ff4fd8' : '#ffd84a');
     if (G.combo === 3 || (G.combo >= 5 && G.combo % 5 === 0)) G.fx.text(cx, cy - 20, 'COMBO x' + G.combo, '#ff4fd8', 20 + Math.min(G.combo, 20) * 0.6);
     if (b.type === 'gold') G.addCoins(10, cx, cy); else if (Math.random() < 0.35) G.addCoins(1);
     if (b.type === 'explosive') {
-      G.sfx('explosion'); G.fx.shake(8); G.fx.burst(cx, cy, '#ff7a1a', 40);
+      freeze(0.06); G.sfx('explosion'); G.fx.shake(8); G.fx.burst(cx, cy, '#ff7a1a', 40);
       // delay so the chain reaction reads as a cascade
       setTimeout(() => {
         for (const o of G.bricks) {
@@ -169,12 +175,12 @@
   G.hitBoss = function (dmg) {
     const boss = G.boss;
     if (!boss || boss.dead) return;
-    boss.hp -= dmg; boss.flash = 0.12; G.sinceHit = 0;
+    boss.hp -= dmg; boss.flash = 0.12; G.sinceHit = 0; G.dryHits = 0;
     if (boss.onHit) boss.onHit(dmg);
     G.addScore(25 * dmg);
-    G.sfx('bossHit'); G.fx.shake(3);
+    G.sfx('bossHit'); G.fx.shake(3); freeze(0.04);
     if (boss.hp <= 0) {
-      boss.dead = true;
+      boss.dead = true; G.bossCore = null; freeze(0.12);
       const cx = boss.x + boss.w / 2, cy = boss.y + boss.h / 2;
       G.addScore(5000, cx, cy); G.addCoins(50, cx, cy + 30);
       G.fx.burst(cx, cy, '#ff4fd8', 120); G.fx.burst(cx, cy, '#ffd84a', 80); G.fx.shake(20);
@@ -182,6 +188,10 @@
       G.addLife();
     }
   };
+
+  // a freeze never retriggers within 0.3 s, so a chain of impacts can't stutter the game
+  let lastFreeze = -9;
+  function freeze(s) { if (G.t - lastFreeze < 0.3) return; lastFreeze = G.t; G.hitStop = s; }
 
   // ---------- state machine ----------
   function setState(s) {
@@ -204,6 +214,7 @@
   function loadLevel() {
     G.save.run = { level: G.level, score: G.score, lives: G.lives }; G.persist();
     G.combo = 0; G.timeScale = 1; G.shield = 0; G.lostLifeThisLevel = false; G.sinceHit = 0;
+    G.dryHits = 0; G.hitStop = 0; G.finale = 0; G.bossCore = null; G.comboHeat = 0; shy = false;
     resetPaddle();
     const data = G.levels.build(G.level, G.save.skill);
     G.bricks = data.bricks.map(b => Object.assign({ alive: true, maxHp: b.hp, flash: 0 }, b));
@@ -265,7 +276,7 @@
   function update(dt) {
     G.t += dt; G.stateT += dt;
     G.bg.update(dt);
-    G.fx.update(dt);
+    G.fx.update(G.finale > 0 ? dt * 0.35 : dt);
     if (G.state === 'play' && !G.paused) updatePlay(dt);
     G.nudge = G.mouseNudge = 0;  // consumed (or ignored while paused / in menus)
     if (G.state === 'clear' && G.stateT > 2.6) {
@@ -305,10 +316,16 @@
     p.x = clamp(p.x, p.w / 2, W - p.w / 2);
     p.vx = (p.x - prevX) / dt;
 
+    if (p.squash > 0) p.squash = Math.max(0, p.squash - dt / 0.18);
+    if (G.hitStop > 0) G.hitStop -= dt;
+    G.comboHeat += (Math.min(G.combo, 15) / 15 - G.comboHeat) * Math.min(1, dt / 0.3);
+    G.music.setIntensity(Math.min(1, G.combo / 10));
     for (const b of G.bricks) if (b.flash > 0) b.flash -= dt;
     if (G.boss && G.boss.flash > 0) G.boss.flash -= dt;
 
     G.levels.update(dt);
+    shyBricks(dt);
+    updateCore(dt);
     if (G.boss && !G.boss.dead && G.intro <= 0) G.boss.update(dt);
     G.powerups.update(dt);
     if (G.intro <= 0) G.events.update(dt);
@@ -319,7 +336,7 @@
     if (stuck && G.intro <= 0) { G.launchTimer -= dt; if (G.launchTimer <= 0) G.launch(); }
 
     // stuck hunting the last bricks: drop a helper right above the paddle, alternating fireball (reaches any brick) / multi-ball
-    if (!stuck && G.intro <= 0 && (G.sinceHit += dt) > HELP_AFTER && G.powerups.spawn) {
+    if (!stuck && G.intro <= 0 && G.finale <= 0 && (G.sinceHit += dt) > HELP_AFTER && G.powerups.spawn) {
       G.sinceHit = 0;
       G.helpN = (G.helpN || 0) + 1;
       const x = clamp(p.x, 60, W - 60);
@@ -328,14 +345,47 @@
       G.sfx('event');
     }
 
-    for (const b of G.balls) if (!b.stuck) moveBall(b, dt * G.timeScale);
-    for (const b of G.balls) { b.trail.push(b.x, b.y); if (b.trail.length > 24) b.trail.splice(0, 2); }
+    if (G.hitStop <= 0) {
+      const bdt = (G.finale > 0 ? dt * 0.25 : dt) * G.timeScale, cap = 24 + Math.round(G.comboHeat * 24);
+      for (const b of G.balls) if (!b.stuck) moveBall(b, bdt);
+      for (const b of G.balls) { b.trail.push(b.x, b.y); while (b.trail.length > cap) b.trail.splice(0, 2); }
+    }
 
     G.balls = G.balls.filter(b => b.y < H + 40);
-    if (G.balls.length === 0) { loseLife(); return; }
+    if (G.balls.length === 0 && G.finale <= 0) { loseLife(); return; }
 
+    if (G.finale > 0) { if ((G.finale -= dt) <= 0) { G.finale = 0; levelCleared(); } return; }
     const remaining = G.bricks.some(b => b.alive && b.type !== 'steel');
-    if (!remaining && (!G.boss || G.boss.dead) && G.intro <= 0) levelCleared();
+    if (!remaining && (!G.boss || G.boss.dead) && G.intro <= 0) G.finale = 0.8;
+  }
+
+  // the last 1-3 bricks drift toward an easy spot; once started it keeps going even though the helper capsule resets sinceHit
+  let shy = false;
+  function shyBricks(dt) {
+    if (G.intro > 0 || (G.boss && !G.boss.dead)) return;
+    const live = G.bricks.filter(b => b.alive && b.type !== 'steel');
+    if (!live.length || live.length > 3 || (!shy && G.sinceHit <= 3)) return;
+    shy = true;
+    const hits = (a, o) => a.x < o.x + o.w && a.x + a.w > o.x && a.y < o.y + o.h && a.y + a.h > o.y;
+    const free = (k, x, y) => { const a = { x, y, w: k.w, h: k.h }; return !G.bricks.some(o => o !== k && o.alive && hits(a, o)); };
+    const step = 35 * dt;
+    for (const k of live) {
+      k.shy = true; k.sw = 0;
+      const nx = k.x + clamp(W / 2 - k.w / 2 - k.x, -step, step);
+      if (free(k, nx, k.y)) k.x = nx;
+      const ny = k.y + Math.min(step, Math.max(0, 300 - k.y));
+      if (free(k, k.x, ny)) k.y = ny;
+    }
+  }
+
+  function updateCore(dt) {
+    const boss = G.boss, p = G.paddle;
+    if (!boss || boss.dead || G.intro > 0 || G.finale > 0) { G.bossCore = null; return; }
+    const lim = x => clamp(x, 24, boss.w - 24);
+    if (!G.bossCore) { if (G.sinceHit > 4) G.bossCore = { off: lim(p.x - boss.x), t: 5 }; return; }
+    const c = G.bossCore;
+    c.off = lim(c.off + clamp(lim(p.x - boss.x) - c.off, -80 * dt, 80 * dt));
+    if ((c.t -= dt) <= 0) G.bossCore = null;
   }
 
   function moveBall(b, dt) {
@@ -365,11 +415,12 @@
       // paddle
       if (b.vy > 0 && b.y + b.r >= p.y && b.y - b.r <= p.y + p.h && b.x >= p.x - p.w / 2 - b.r && b.x <= p.x + p.w / 2 + b.r && py <= p.y + 2) {
         const rel = clamp((b.x - p.x) / (p.w / 2), -1, 1);
-        const a = (rel < 0 || (!rel && Math.random() < 0.5) ? -1 : 1) * (0.22 + 0.83 * Math.abs(rel));  // centre hit still angles off
-        b.vx = Math.sin(a) * s; b.vy = -Math.cos(a) * s;
+        let a = (rel < 0 || (!rel && Math.random() < 0.5) ? -1 : 1) * (0.22 + 0.83 * Math.abs(rel));  // centre hit still angles off
         b.y = p.y - b.r;
-        G.combo = 0;
-        G.sfx('paddle');
+        if (G.dryHits++ >= 2) { a = nudgeAim(a, b.x, p.y); G.fx.burst(b.x, p.y, '#ffd84a', 8, 0.7); }
+        b.vx = Math.sin(a) * s; b.vy = -Math.cos(a) * s;
+        G.combo = 0; p.squash = 1;
+        G.sfx('paddle', rel);
         G.fx.burst(b.x, p.y, b.fire ? '#ff7a1a' : '#2ef2ff', 10, 0.7);
         if (p.magnet) { b.stuck = true; b.offset = b.x - p.x; G.launchTimer = 2; return; }
         continue;
@@ -377,7 +428,12 @@
 
       // boss
       const boss = G.boss;
-      if (boss && !boss.dead && G.intro <= 0 && hitRect(b, px, py, boss.x, boss.y, boss.w, boss.h)) { G.hitBoss(b.fire ? 3 : 1); continue; }
+      if (boss && !boss.dead && G.intro <= 0 && hitRect(b, px, py, boss.x, boss.y, boss.w, boss.h)) {
+        const c = G.bossCore, crit = c && Math.abs(b.x - (boss.x + c.off)) < Math.max(28, boss.w * 0.15);
+        if (crit) { G.bossCore = null; G.fx.burst(b.x, b.y, '#ff4fd8', 30); G.fx.burst(b.x, b.y, '#ffd84a', 20); G.fx.text(b.x, b.y + 30, 'CRITIQUE !', '#ffd84a', 22); }
+        G.hitBoss((b.fire ? 3 : 1) * (crit ? 2 : 1));
+        continue;
+      }
 
       // bricks: at most one bounce per substep
       for (const k of G.bricks) {
@@ -389,6 +445,18 @@
         if (hitRect(b, px, py, k.x, k.y, k.w, k.h)) { G.damageBrick(k, 1, b.fire); break; }
       }
     }
+  }
+
+  // ping-pong breaker: bend the rebound 30% toward the bricks' (or boss's) centre of mass, keeping the side the player chose
+  function nudgeAim(a, x, y) {
+    let tx = 0, ty = 0, n = 0;
+    if (G.boss && !G.boss.dead) { tx = G.boss.x + G.boss.w / 2; ty = G.boss.y + G.boss.h / 2; n = 1; }
+    else for (const k of G.bricks) if (k.alive && k.type !== 'steel') { tx += k.x + k.w / 2; ty += k.y + k.h / 2; n++; }
+    if (!n) return a;
+    const s0 = Math.sign(a);
+    let r = a * 0.7 + Math.atan2(tx / n - x, y - ty / n) * 0.3;
+    if (r * s0 <= 0) r = s0 * 0.22;
+    return s0 * clamp(Math.abs(r), 0.22, 1.05);
   }
 
   function wallHit(b, x, y) { G.sfx('wall'); G.fx.burst(x, y, b.fire ? '#ff7a1a' : '#9feaff', 6, 0.55); }
@@ -439,6 +507,15 @@
     ctx.restore();
   }
 
+  function drawCore(ctx) {
+    const boss = G.boss, c = G.bossCore, x = boss.x + c.off, y = boss.y + boss.h, r = Math.max(28, boss.w * 0.15);
+    const pulse = 0.5 + 0.5 * Math.sin(G.t * 7), g = ctx.createRadialGradient(x, y, 0, x, y, r * (0.8 + 0.2 * pulse));
+    g.addColorStop(0, '#fff'); g.addColorStop(0.25, '#ffd84a'); g.addColorStop(0.6, 'rgba(255,79,216,.55)'); g.addColorStop(1, 'rgba(255,79,216,0)');
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = clamp(c.t / 0.5, 0, 1);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  }
+
   function drawField(ctx) {
     // assembly: each brick flies in from a top corner, spinning, and snaps into its slot
     const el = INTRO - G.intro;
@@ -456,7 +533,7 @@
       ctx.restore();
     }
     const k = G.intro > 0 ? Math.pow(G.intro / INTRO, 2) : 0;
-    if (G.boss && !G.boss.dead) { ctx.save(); ctx.translate(0, -k * 420); G.boss.draw(ctx); ctx.restore(); }
+    if (G.boss && !G.boss.dead) { ctx.save(); ctx.translate(0, -k * 420); G.boss.draw(ctx); if (G.bossCore) drawCore(ctx); ctx.restore(); }
     G.powerups.draw(ctx);
     G.events.draw(ctx);
     if (G.shield > 0) {

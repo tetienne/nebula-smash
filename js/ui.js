@@ -255,7 +255,8 @@
 
   function drawPaddle(ctx, p) {
     const t = G.t, w = p.w, h = p.h;
-    ctx.translate(p.x - w / 2, p.y);
+    const sq = p.squash || 0;  // visual only, anchored at the bottom edge
+    ctx.translate(p.x, p.y + h); ctx.scale(1 + 0.06 * sq, 1 - 0.18 * sq); ctx.translate(-w / 2, -h);
     if (p.magnet) {
       ctx.save();
       ctx.setLineDash([6, 8]); ctx.lineDashOffset = -t * 20;
@@ -304,7 +305,7 @@
     ctx.beginPath(); ctx.moveTo(trail[i * 2 - 2], trail[i * 2 - 1]); ctx.lineTo(trail[i * 2], trail[i * 2 + 1]); ctx.stroke();
   }
 
-  function drawTrail(ctx, id, trail, r, t) {
+  function drawTrail(ctx, id, trail, r, t, heat) {
     const n = trail ? trail.length >> 1 : 0;
     if (n < 2) return;
     const T = TR[id] || TR.default;
@@ -316,6 +317,10 @@
       if (id === 'comet') trailLine(ctx, trail, i, r * 3 * f, f * f * 0.12);
       trailLine(ctx, trail, i, r * 2 * f * T[1], f * f * T[2]);
       if (id === 'comet' || id === 'fire') { ctx.strokeStyle = '#fff3d0'; trailLine(ctx, trail, i, r * 0.7 * f, f * f * 0.7); }
+    }
+    if (heat > 0.03) {  // warm overlay on top of the skin: pink toward gold as the combo builds
+      ctx.strokeStyle = hsl(330 + 75 * heat, 100, 60);
+      for (let i = 1; i < n; i++) { const f = i / (n - 1); trailLine(ctx, trail, i, r * 1.6 * f * (0.6 + 0.4 * heat), f * f * 0.7 * heat); }
     }
     ctx.restore();
   }
@@ -335,9 +340,9 @@
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
   }
 
-  function paintBall(ctx, id, x, y, r, t, trail) {
+  function paintBall(ctx, id, x, y, r, t, trail, heat) {
     ctx.save();
-    drawTrail(ctx, id, trail, r, t);
+    drawTrail(ctx, id, trail, r, t, heat);
     ctx.translate(x, y);
     switch (id) {
       case 'fire':
@@ -663,7 +668,7 @@
   }
 
   // ---------- HUD ----------
-  let hudFrame = null, shownScore = 0, lastT = 0;
+  let hudFrame = null, shownScore = 0, lastT = 0, bigCombo = 0, bigAlpha = 0, bigPulse = 0, prevCombo = 0;
 
   function buildHud() {
     const c = mk(W, 60), x = c.getContext('2d');
@@ -705,6 +710,18 @@
     else shownScore += (G.score - shownScore) * Math.min(1, dt * 9);
     txt(ctx, 'SCORE', 24, 14, 9, C.dim, 'left', 700, 2);
     txt(ctx, fmt(shownScore), 24, 32, 22, '#e6fcff', 'left');
+    // big side counter: pops on every break, fades out softly when the combo drops
+    if (G.combo > prevCombo) bigPulse = 1;
+    prevCombo = G.combo;
+    if (G.combo >= 3) bigCombo = G.combo;
+    bigAlpha = clamp(bigAlpha + (G.combo >= 3 ? 1 : -1) * dt / 0.4, 0, 1);
+    bigPulse = Math.max(0, bigPulse - dt / 0.25);
+    if (bigAlpha > 0) {
+      ctx.save();
+      ctx.globalAlpha = bigAlpha * 0.4;
+      txt(ctx, 'x' + bigCombo, W - 70, H / 2, 54 * (1 + 0.25 * ease(bigPulse)), bigCombo >= 10 ? C.gold : bigCombo >= 5 ? C.mag : C.cyan);
+      ctx.restore();
+    }
     if (G.combo >= 3) {
       const col = G.combo >= 20 ? C.gold : G.combo >= 10 ? C.mag : C.amber;
       txt(ctx, 'COMBO', 205, 14, 9, col, 'center', 700, 2);
@@ -864,7 +881,7 @@
     drawMenu: wrap(drawMenu), menuClick,
     drawShop: wrap(drawShop), shopClick, shopKey,
     drawPaddle: wrap(drawPaddle),
-    drawBall: wrap((ctx, b) => paintBall(ctx, b.fire ? 'fire' : curId('ball'), b.x, b.y, b.r, G.t, b.trail)),
+    drawBall: wrap((ctx, b) => paintBall(ctx, b.fire ? 'fire' : curId('ball'), b.x, b.y, b.r, G.t, b.trail, G.comboHeat)),
     drawHUD: wrap(drawHUD),
     drawLevelTitle: wrap(drawLevelTitle),
     drawClear: wrap(drawClear),

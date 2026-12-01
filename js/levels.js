@@ -172,6 +172,7 @@
   function drawBrick(ctx, b) {
     const maxHp = b.maxHp || b.hp;
     const tier = b.type === 'normal' ? clamp(b.hp, 1, 4) : 0;
+    if (b.shy) halo(ctx, b.x + b.w / 2, b.y + b.h / 2, b.h * 1.5, C.gold, 0.25 + 0.2 * Math.sin(G.t * TAU));
     ctx.drawImage(sprite(b.type, tier, clamp(maxHp - b.hp, 0, 3), b.w, b.h), b.x - P, b.y - P);
     if (b.type === 'explosive') {
       halo(ctx, b.x + b.w / 2, b.y + b.h / 2, b.h * 0.9, BLAST, 0.3 + 0.3 * Math.sin(G.t * 4 + b.x * 0.05));
